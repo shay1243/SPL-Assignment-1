@@ -1,6 +1,11 @@
 #ifndef SCHEDULING_POLICY_H_
 #define SCHEDULING_POLICY_H
 
+#include <vector>
+
+class Request;
+class GPU;
+
 class SchedulingPolicy {
 public:
     virtual ~SchedulingPolicy() = default;
