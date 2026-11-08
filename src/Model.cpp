@@ -1,5 +1,6 @@
 #include <cstdint>
 #include "Model.h"
+#include "GPU.h"
 
 std::uint64_t Model::mixByte(std::uint64_t state, unsigned char byte) const {
     state ^= byte;
@@ -46,5 +47,35 @@ size_t offset) const {
         value = (value ^ (value >> 27)) * 0x94D049BB133111EBULL;
         value ^= value >> 31;
         gpu.writeToBlock(slot, offset + i, static_cast<int>(value % 2001ULL) - 1000);
+    }
+}
+
+Model::Model(const std::string& id, std::size_t embeddingSize) : modelId(id), embeddingSize(embeddingSize){}
+
+std::vector<std::string> Model::tokenizer(std::string text) const {
+    //split string by spaces and remove non digit/letter characters
+    std::vector<std::string> tokens;
+    std::string token;
+    int end(0);
+    int prevEnd(end);
+
+    while(end != std::string::npos) {
+        end = text.find(' ', prevEnd);
+        token = text.substr(prevEnd, end);
+        prevEnd = end;
+        removeSpecialCharachters(token);
+        tokens.push_back(token);
+    }
+
+    return tokens;
+    //insert token with tokens.push_back(token)
+}
+
+void removeSpecialCharachters(std::string& text) {
+    for (size_t i = 0; i < text.length(); i++)
+    {
+        int val = text.at(i);
+        if(val < 48 || (val > 57 && val < 65) || (val > 90 && val < 97) || val > 122)
+            text.erase(i, 1);
     }
 }
