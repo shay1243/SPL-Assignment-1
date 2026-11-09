@@ -12,6 +12,8 @@ protected:
     int* data;
 public:
     MemoryBlock(size_t size);
+    MemoryBlock(MemoryBlock& other);
+    ~MemoryBlock();
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
     int readFromBlock(std::size_t offset) const;
