@@ -12,7 +12,7 @@ protected:
     int* data;
 public:
     MemoryBlock(size_t size);
-    MemoryBlock(MemoryBlock& other);
+    MemoryBlock(const MemoryBlock& other);
     ~MemoryBlock();
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
@@ -25,6 +25,7 @@ public:
 class KVBlock: public MemoryBlock{
 public:
     KVBlock(size_t size);
+    KVBlock(const KVBlock& other);
     virtual IdleAction onLastRelease() const;
     virtual MemoryBlock* clone() const;
 };
