@@ -11,6 +11,8 @@ struct PrefixMatch {
 };
 
 class MemoryBlock;
+class GenerativeRequest;
+class EmbeddingRequest;
 
 class GPU{
 public:
@@ -33,6 +35,8 @@ public:
 private:
     std::size_t blocksNum;
     std::size_t blockSize;
+    std::size_t reservedBlocks;   //need to add reservation tracking by request
+    std::size_t activeBlocks;
     std::vector<MemoryBlock*> memory;
 };
 

@@ -28,9 +28,9 @@ public:
     virtual void reserveMemory(GPU& gpu) = 0;
     virtual std::string getOutput() const = 0;
     virtual std::size_t getNeedToUnreserve() const = 0;
-    int getId() const;
-    const Model& getModel() const;
-    int getAdmissionCycle() const;
+    int getId() const {return this->id;};
+    const Model& getModel() const {return this->model;};
+    int getAdmissionCycle() const {return this->admissionCycle;};
 };
 
 class GenerativeRequest: public Request{
