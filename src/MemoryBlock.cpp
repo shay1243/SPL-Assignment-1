@@ -55,5 +55,21 @@ MemoryBlock* KVBlock::clone() const {
 }
 
 IdleAction KVBlock::onLastRelease() const {
-    return IdleAction(0);
+    return IdleAction::KeepCached;
+}
+
+/*----------
+EmbeddingWorkspace
+------------*/
+
+EmbeddingWorkspace::EmbeddingWorkspace(size_t size) : MemoryBlock(size) {}
+
+EmbeddingWorkspace::EmbeddingWorkspace(const EmbeddingWorkspace& other) : MemoryBlock(other) {}
+
+MemoryBlock* EmbeddingWorkspace::clone() const {
+    return new EmbeddingWorkspace(*this);
+}
+
+IdleAction EmbeddingWorkspace::onLastRelease() const {
+    return IdleAction::Destroy;
 }

@@ -33,6 +33,7 @@ public:
 class EmbeddingWorkspace: public MemoryBlock{
 public:
     EmbeddingWorkspace(size_t size);
+    EmbeddingWorkspace(const EmbeddingWorkspace& other);
     virtual IdleAction onLastRelease() const;
     virtual MemoryBlock* clone() const;
 };
