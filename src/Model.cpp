@@ -1,4 +1,5 @@
 #include <cstdint>
+
 #include "Model.h"
 #include "GPU.h"
 
@@ -59,23 +60,14 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
     int end(0);
     int prevEnd(end);
 
+    text.erase(std::__remove_if(text.begin(), text.end(), isalnum));    //removes special characters
+
     while(end != std::string::npos) {
         end = text.find(' ', prevEnd);
-        token = text.substr(prevEnd, end);
-        prevEnd = end;
-        removeSpecialCharachters(token);
-        tokens.push_back(token);
+        tokens.push_back(text.substr(prevEnd, end));
+        prevEnd = end + 1; // +1 because of the space
     }
 
     return tokens;
     //insert token with tokens.push_back(token)
-}
-
-void removeSpecialCharachters(std::string& text) {
-    for (size_t i = 0; i < text.length(); i++)
-    {
-        int val = text.at(i);
-        if(val < 48 || (val > 57 && val < 65) || (val > 90 && val < 97) || val > 122)
-            text.erase(i, 1);
-    }
 }
