@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <algorithm>
 
 #include "Model.h"
 #include "GPU.h"
@@ -56,11 +57,11 @@ Model::Model(const std::string& id, std::size_t embeddingSize) : modelId(id), em
 std::vector<std::string> Model::tokenizer(std::string text) const {
     //split string by spaces and remove non digit/letter characters
     std::vector<std::string> tokens;
-    std::string token;
-    int end(0);
-    int prevEnd(end);
+    size_t end(0), prevEnd(0);
 
-    text.erase(std::__remove_if(text.begin(), text.end(), isalnum));    //removes special characters
+    text.erase(std::remove_if(text.begin(), text.end(), notAlphanumeric));
+
+    //text.erase(std::__remove_if(text.begin(), text.end(), isalnum));    //removes special characters
 
     while(end != std::string::npos) {
         end = text.find(' ', prevEnd);
@@ -70,4 +71,8 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
 
     return tokens;
     //insert token with tokens.push_back(token)
+}
+
+bool Model::notAlphanumeric(char c) {
+    return !isalnum(c);
 }

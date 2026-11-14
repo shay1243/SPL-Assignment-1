@@ -13,19 +13,21 @@ protected:
 public:
     MemoryBlock(size_t size);
     MemoryBlock(const MemoryBlock& other);
-    ~MemoryBlock();
+    virtual ~MemoryBlock();
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
     int readFromBlock(std::size_t offset) const;
     void writeToBlock(std::size_t offset, int value);
     void acquire();
     IdleAction release();
+    bool isIdle() {return this->refCount==0;};
 };
 
 class KVBlock: public MemoryBlock{
 public:
     KVBlock(size_t size);
     KVBlock(const KVBlock& other);
+    KVBlock& operator=(const KVBlock& other);
     virtual IdleAction onLastRelease() const;
     virtual MemoryBlock* clone() const;
 };
@@ -34,6 +36,7 @@ class EmbeddingWorkspace: public MemoryBlock{
 public:
     EmbeddingWorkspace(size_t size);
     EmbeddingWorkspace(const EmbeddingWorkspace& other);
+    EmbeddingWorkspace& operator=(const EmbeddingWorkspace& other);
     virtual IdleAction onLastRelease() const;
     virtual MemoryBlock* clone() const;
 };

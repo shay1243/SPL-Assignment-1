@@ -6,7 +6,6 @@
 #include <string>
 #include <vector>
 
-class Request;
 class GPU;
 
 class Model {
@@ -20,6 +19,8 @@ private:
 
     std::uint64_t mixByte(std::uint64_t state, unsigned char byte) const;
     std::uint64_t mixString(std::uint64_t state, const std::string& text) const;
+
+    static bool notAlphanumeric(char c);
 };
 
 
