@@ -1,0 +1,84 @@
+#include "Request.h"
+#include "Model.h"
+#include "GPU.h"
+
+using namespace std;
+
+Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), model(model), admissionCycle(admissionCycle), currentToken(0) , activeLocation(0,0){
+    this->tokens = model.tokenizer(prompt);
+}
+
+void Request::deallocateMemory(GPU &gpu) {
+    for (size_t i = 0; i < memoryBlocks.size(); i++)
+        gpu.release(memoryBlocks[i]);
+    gpu.unreserve(this->getNeedToUnreserve(), *this);
+}
+
+
+/* ------------------------
+    Generative request
+------------------------ */
+
+GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
+    std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
+    maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput){}
+
+void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
+    gpu.addMemoryBlock(*this, slot);
+}
+
+void GenerativeRequest::act(GPU& gpu) {
+    //sends all tokens up until current
+    sentTokens.push_back(tokens[currentToken]);
+    currentToken++;
+
+    if(memoryBlocks.size() == 0) {
+        memoryBlocks.push_back(gpu.allocateBlock(*this));
+        activeLocation.slot = memoryBlocks[0];
+        activeLocation.offset = 0;
+    }
+
+    //need to find slot and offset
+    this->model.generateTokenEmbedding(this->sentTokens, gpu, activeLocation.slot, activeLocation.offset);
+
+    this->activeLocation.offset += model.getEmbeddingSize();
+    if(activeLocation.offset >= gpu.getBlockSize() && !this->finished()) {
+        //need to assign prefix to block
+        memoryBlocks.push_back(gpu.allocateBlock(*this));
+        activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
+        activeLocation.offset = 0;
+    }
+}
+
+/* ------------------------
+    Embedding request
+------------------------ */
+
+EmbeddingRequest::EmbeddingRequest(int id, const Model& model, int admissionCycle, std::string prompt) : 
+Request(id, model, admissionCycle, prompt) {}
+
+void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
+    gpu.addMemoryBlock(*this, slot);
+}
+
+void EmbeddingRequest::act(GPU& gpu) {
+    vector<string> sentTokens;
+    sentTokens.push_back(tokens[currentToken]);
+    currentToken++;
+
+    if(memoryBlocks.size() == 0) {
+        gpu.allocateBlock(*this);
+        activeLocation.slot = memoryBlocks[0];
+        activeLocation.offset = 0;
+    }
+
+    //need to find slot and offset
+    this->model.generateTokenEmbedding(sentTokens, gpu, activeLocation.slot, activeLocation.offset);
+
+    this->activeLocation.offset += model.getEmbeddingSize();
+    if(activeLocation.offset >= gpu.getBlockSize() && !this->finished()) {
+        gpu.allocateBlock(*this);
+        activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
+        activeLocation.offset = 0;
+    }
+}
