@@ -10,9 +10,15 @@ struct PrefixMatch {
     std::vector<std::size_t> blockIds;
 };
 
+struct Reservation {
+    std::size_t requestId;
+    std::size_t reservedBlocks;
+};
+
 class MemoryBlock;
 class GenerativeRequest;
 class EmbeddingRequest;
+class Request;
 
 class GPU{
 public:
@@ -32,12 +38,17 @@ public:
     void writeToBlock(std::size_t blockId, std::size_t offset, int value);
     PrefixMatch findLongestCachedPrefix(const std::string& modelId, std::size_t embeddingSize,
                                         const std::vector<std::string>& promptTokens) const;
+
+    size_t getBlockSize() {return this->blockSize;};
 private:
     std::size_t blocksNum;
     std::size_t blockSize;
     std::size_t reservedBlocks;   //need to add reservation tracking by request
+    std::vector<Reservation> reservations;
     std::size_t activeBlocks;
     std::vector<MemoryBlock*> memory;
+
+    std::size_t findAvilableBlock(const Request& request);
 };
 
 #endif

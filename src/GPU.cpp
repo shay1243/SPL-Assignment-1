@@ -20,18 +20,50 @@ size_t GPU::getBlocksForMemory(size_t memory) const {
 }
 
 void GPU::reserve(size_t n, const Request& request) {
-    //TODO: Implement
+    Reservation r;
+    r.requestId = request.getId();
+    r.reservedBlocks = n;
+    this->reservations.push_back(r);
+    this->reservedBlocks += n;
 }
 
 void GPU::unreserve(size_t n, const Request& request) {
-    //TODO: Implement
+    for (size_t i = 0; i < this->reservations.size(); i++)
+    {
+        if(this->reservations[i].requestId == request.getId())
+            this->reservations.erase(this->reservations.begin() + i);
+    }
+    this->reservedBlocks -= n;
 }
 
 size_t GPU::allocateBlock(const Request& request) {
-    int slot = 0;
-    //TODO: Implement slot choosing logic
+    int slot = findAvilableBlock(request);
     //need to think about what happens when request doesnt reserve enough memory
     request.allocateOneBlock(*this, slot);
+    return slot;
+}
+
+size_t GPU::findAvilableBlock(const Request& request) {
+    //TODO:refactor
+    size_t slot;
+    bool found(false);
+    for (size_t i = 0; i < memory.size() && !found; i++)
+    {
+        if(memory[i] == nullptr) {
+            slot = i;
+            found = true;
+        }
+    }
+    if(!found) {
+        //Evict first idle block
+        for (size_t i = 0; i < memory.size() && !found; i++)
+        {
+            if(memory[i]->isIdle()) {
+                slot = i;
+                found = true;
+            }
+        }
+    }
     return slot;
 }
 
@@ -56,7 +88,22 @@ void GPU::release(size_t slot) {
 }
 
 void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& blocks) {
-    //TODO: Implement
+    if(this != &other) {
+        //Destroy current memory
+        for (size_t i = 0; i < this->memory.size(); i++)
+        {
+            delete this->memory[i];
+        }
+        //rewrite gpu memory
+        this->blockSize = other.blockSize;
+        this->blocksNum = other.blocksNum;
+        this->memory.resize(this->blocksNum);
+        for (size_t i = 0; i < this->blocksNum; i++)
+        {
+            this->memory[i] = other.memory[i]->clone();
+        }
+        
+    }
 }
 
 void GPU::assignPrefixToBlock(size_t block, const vector<string>& prefixTokens, const string& modelId) {
