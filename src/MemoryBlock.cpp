@@ -12,27 +12,19 @@ MemoryBlock::MemoryBlock(size_t s) : size(s), refCount(0) {
 
 MemoryBlock::MemoryBlock(const MemoryBlock& other) : size(other.size), refCount(0){
     this->data = new int[size]();
-    this->refCount = 0;
     for (size_t i = 0; i < size; i++)
     {
         this->data[i] = other.data[i];
     }
 }
 
+MemoryBlock::MemoryBlock(MemoryBlock&& other) : size(other.size), refCount(other.refCount){
+    this->data = other.data;
+    other.data = nullptr;
+}
+
 MemoryBlock::~MemoryBlock() {
     delete[] this->data;
-}
-
-void MemoryBlock::writeToBlock(size_t offset, int value) {
-    this->data[offset] = value;
-}
-
-int MemoryBlock::readFromBlock(size_t offset) const {
-    return this->data[offset];
-}
-
-void MemoryBlock::acquire() {
-    this->refCount++;
 }
 
 IdleAction MemoryBlock::release() {
@@ -41,7 +33,7 @@ IdleAction MemoryBlock::release() {
         return this->onLastRelease();
     }
     else
-        return IdleAction::KeepCached;
+        return IdleAction::Active;
 }
 
 /*----------
@@ -52,11 +44,11 @@ KVBlock::KVBlock(size_t size) : MemoryBlock(size) {}
 
 KVBlock::KVBlock(const KVBlock& other) : MemoryBlock(other) {}
 
+KVBlock::KVBlock(KVBlock&& other) : MemoryBlock(std::move(other)) {}
+
 KVBlock& KVBlock::operator=(const KVBlock& other) {
     if(this != &other) {
-        //clear memory
         delete[] this->data;
-        //set new memory
         this->size = other.size;
         this->refCount = 0;
         this->data = new int[this->size];
@@ -65,17 +57,23 @@ KVBlock& KVBlock::operator=(const KVBlock& other) {
             this->data[i] = other.data[i];
         }   
     }
+    return *this;
+}
 
+KVBlock& KVBlock::operator=(KVBlock&& other) {
+    if(this != &other) {
+        delete[] this->data;
+        this->size = other.size;
+        this->refCount = 0;
+        this->data = other.data;
+        other.data = nullptr;
+    }
     return *this;
 }
 
 MemoryBlock* KVBlock::clone() const {
     MemoryBlock* clone = new KVBlock(*this);
     return clone;
-}
-
-IdleAction KVBlock::onLastRelease() const {
-    return IdleAction::KeepCached;
 }
 
 /*----------
@@ -86,11 +84,11 @@ EmbeddingWorkspace::EmbeddingWorkspace(size_t size) : MemoryBlock(size) {}
 
 EmbeddingWorkspace::EmbeddingWorkspace(const EmbeddingWorkspace& other) : MemoryBlock(other) {}
 
+EmbeddingWorkspace::EmbeddingWorkspace(EmbeddingWorkspace&& other) : MemoryBlock(std::move(other)) {};
+
 EmbeddingWorkspace& EmbeddingWorkspace::operator=(const EmbeddingWorkspace& other) {
     if(this != &other) {
-        //clear memory
         delete[] this->data;
-        //set new memory
         this->size = other.size;
         this->refCount = 0;
         this->data = new int[this->size];
@@ -102,10 +100,17 @@ EmbeddingWorkspace& EmbeddingWorkspace::operator=(const EmbeddingWorkspace& othe
     return *this;
 }
 
-MemoryBlock* EmbeddingWorkspace::clone() const {
-    return new EmbeddingWorkspace(*this);
+EmbeddingWorkspace& EmbeddingWorkspace::operator=(EmbeddingWorkspace&& other) {
+    if(this != &other) {
+        delete[] this->data;
+        this->size = other.size;
+        this->refCount = 0;
+        this->data = other.data;
+        other.data = nullptr;
+    }
+    return *this;
 }
 
-IdleAction EmbeddingWorkspace::onLastRelease() const {
-    return IdleAction::Destroy;
+MemoryBlock* EmbeddingWorkspace::clone() const {
+    return new EmbeddingWorkspace(*this);
 }

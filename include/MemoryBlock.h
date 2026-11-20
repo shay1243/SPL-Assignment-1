@@ -3,7 +3,7 @@
 
 #include <string>
 
-enum class IdleAction { KeepCached, Destroy };
+enum class IdleAction { KeepCached, Destroy, Active };
 
 class MemoryBlock{
 protected:
@@ -13,12 +13,13 @@ protected:
 public:
     MemoryBlock(size_t size);
     MemoryBlock(const MemoryBlock& other);
+    MemoryBlock(MemoryBlock&& other);
     virtual ~MemoryBlock();
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
-    int readFromBlock(std::size_t offset) const;
-    void writeToBlock(std::size_t offset, int value);
-    void acquire();
+    int readFromBlock(std::size_t offset) const {return this->data[offset];};
+    void writeToBlock(std::size_t offset, int value) {this->data[offset] = value;};
+    void acquire() {this->refCount++;};
     IdleAction release();
     bool isIdle() {return this->refCount==0;};
 };
@@ -27,8 +28,10 @@ class KVBlock: public MemoryBlock{
 public:
     KVBlock(size_t size);
     KVBlock(const KVBlock& other);
+    KVBlock(KVBlock&& other);
     KVBlock& operator=(const KVBlock& other);
-    virtual IdleAction onLastRelease() const;
+    KVBlock& operator=(KVBlock&& other);
+    virtual IdleAction onLastRelease() const {return IdleAction::KeepCached;};
     virtual MemoryBlock* clone() const;
 };
 
@@ -36,8 +39,10 @@ class EmbeddingWorkspace: public MemoryBlock{
 public:
     EmbeddingWorkspace(size_t size);
     EmbeddingWorkspace(const EmbeddingWorkspace& other);
+    EmbeddingWorkspace(EmbeddingWorkspace&& other);
     EmbeddingWorkspace& operator=(const EmbeddingWorkspace& other);
-    virtual IdleAction onLastRelease() const;
+    EmbeddingWorkspace& operator=(EmbeddingWorkspace&& other);
+    virtual IdleAction onLastRelease() const {return IdleAction::Destroy;};
     virtual MemoryBlock* clone() const;
 };
 
