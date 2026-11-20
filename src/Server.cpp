@@ -3,6 +3,9 @@
 #include "json.hpp"
 
 #include "Server.h"
+#include "GPU.h"
+#include "Request.h"
+#include "SchedulingPolicy.h"
 
 using namespace std;
 using json = nlohmann::json;
@@ -55,4 +58,20 @@ Config Server::readConfig(string configPath) const{
     string policy = config["scheduling_policy"].get<string>();
 
     return Config{blockSize, gpuConfigs, modelConfigs, requestConfigs, policy};
+}
+
+Server::Server(std::string configPath) {
+    Config config = readConfig(configPath);
+}
+
+Server::Server(const Server& other) {
+    
+}
+
+void Server::serve() {
+    step();
+}
+
+bool Server::step() {
+    return true;
 }

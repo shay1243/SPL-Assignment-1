@@ -51,6 +51,7 @@ private:
     SchedulingPolicy* policy;
 public:
     Server(std::string configPath);
+    Server(const Server& other);
     bool step();
     void serve();
 };
