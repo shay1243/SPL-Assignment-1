@@ -4,16 +4,12 @@
 #include <string>
 #include <vector>
 
-class Model;
-class GPU;
+#include "Model.h"
 
 struct Adress {
     size_t slot;
     size_t offset;
-    Adress(size_t s, size_t o) {
-        slot = s;
-        offset = o;
-    }
+    Adress(size_t s, size_t o) : slot(s), offset(o){}
 };
 
 class Request{
@@ -21,20 +17,21 @@ protected:
     int id;
     const Model& model;
     int admissionCycle;
-    int currentToken;
+    size_t currentToken;
     std::vector<std::string> tokens;
     std::vector<std::size_t> memoryBlocks;
     Adress activeLocation;
     std::size_t reservedBlocks;
 public:
-    Request(int id, const Model& model, int admissionCycle, std::string prompt);
-    virtual std::size_t getNeededMemory(const GPU& gpu) const=0;
-    virtual std::size_t getMaxNeededMemory() const=0;
-    virtual std::vector<std::string> getCacheableTokens() const=0;
-    virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const = 0;
+    Request(int id, const Model& model, int admissionCycle, std::string prompt);    //done
+    Request(const Request& request, const Model& model);
+    virtual std::size_t getNeededMemory(const GPU& gpu) const=0;    //done
+    virtual std::size_t getMaxNeededMemory() const=0;   //done
+    virtual std::vector<std::string> getCacheableTokens() const=0;  //done
+    virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const = 0;    //done
     virtual Request* clone(const Model& model) const = 0;
-    void deallocateMemory(GPU& gpu);
-    virtual void act(GPU& gpu)=0;
+    void deallocateMemory(GPU& gpu);    //done
+    virtual void act(GPU& gpu)=0;   //done
     virtual bool finished() const {return currentToken == tokens.size();};
     inline virtual void reserveMemory(GPU& gpu) {
         this->reservedBlocks = this->getMaxNeededMemory();
@@ -52,10 +49,13 @@ private:
     std::string scriptedOutput;
     std::size_t maxOutputTokens;
     std::vector<std::string> sentTokens;
+    std::size_t cachedBlocks;
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens);
+    GenerativeRequest(const GenerativeRequest& request, const Model& model);
     virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const;
+    virtual std::size_t getNeededMemory(const GPU& gpu) const {return (this->getMaxNeededMemory() - cachedBlocks*model.getEmbeddingSize());};
     virtual std::size_t getMaxNeededMemory() const {return (tokens.size() + maxOutputTokens)*model.getEmbeddingSize();};
     virtual std::vector<std::string> getCacheableTokens() const {return this->tokens;};
     inline virtual std::string getOutput() const {
@@ -65,15 +65,20 @@ public:
         return output;
     };
     virtual void act(GPU& gpu);
+    virtual Request* clone(const Model& model) const;
 };
 
 class EmbeddingRequest: public Request{
 public:
     EmbeddingRequest(int id, const Model& model, int admissionCycle, std::string prompt);
+    EmbeddingRequest(const EmbeddingRequest& request, const Model& model);
     virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const;
+    virtual std::size_t getNeededMemory(const GPU& gpu) const {return this->getMaxNeededMemory();};
     virtual std::size_t getMaxNeededMemory() const {return model.getEmbeddingSize() * 2;};
+    virtual std::string getOutput() const;
     virtual std::vector<std::string> getCacheableTokens() const {return std::vector<std::string>();};
     virtual void act(GPU& gpu);
+    virtual Request* clone(const Model& model) const;
 };
 
 #endif

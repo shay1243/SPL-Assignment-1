@@ -4,9 +4,14 @@
 
 using namespace std;
 
-Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), model(model), admissionCycle(admissionCycle), currentToken(0) , activeLocation(0,0){
+Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), model(model),
+                     admissionCycle(admissionCycle), currentToken(0) , activeLocation(0,0), reservedBlocks(0), memoryBlocks(), tokens() {
     this->tokens = model.tokenizer(prompt);
 }
+
+Request::Request(const Request& request, const Model& model) : id(request.id), model(model), 
+                    admissionCycle(request.admissionCycle), currentToken(request.currentToken), 
+                    activeLocation(request.activeLocation), tokens(request.tokens), reservedBlocks(0) {}
 
 void Request::deallocateMemory(GPU &gpu) {
     for (size_t i = 0; i < memoryBlocks.size(); i++)
@@ -21,7 +26,10 @@ void Request::deallocateMemory(GPU &gpu) {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-    maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput){}
+    maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), cachedBlocks(0), sentTokens() {}
+
+GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
+                                        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput) , cachedBlocks(0), sentTokens(){}
 
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
@@ -50,12 +58,18 @@ void GenerativeRequest::act(GPU& gpu) {
     }
 }
 
+Request* GenerativeRequest::clone(const Model& model) const {
+    return new GenerativeRequest(*this, model);
+}
+
 /* ------------------------
     Embedding request
 ------------------------ */
 
 EmbeddingRequest::EmbeddingRequest(int id, const Model& model, int admissionCycle, std::string prompt) : 
 Request(id, model, admissionCycle, prompt) {}
+
+EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model) {}
 
 void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
@@ -81,4 +95,12 @@ void EmbeddingRequest::act(GPU& gpu) {
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
     }
+}
+
+string EmbeddingRequest::getOutput() const {
+    return "";
+}
+
+Request* EmbeddingRequest::clone(const Model& model) const {
+    return new EmbeddingRequest(*this, model);
 }
