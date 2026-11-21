@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Model.h"
+#include "GPU.h"
 
 struct Adress {
     size_t slot;
