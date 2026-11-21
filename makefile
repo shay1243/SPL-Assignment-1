@@ -1,8 +1,8 @@
 all: server
 
-server: clean bin/MemoryBlock.o bin/GPU.o bin/Main.o bin/Model.o bin/Server.o  
+server: clean bin/MemoryBlock.o bin/Model.o bin/Request.o bin/GPU.o bin/Server.o bin/Main.o    
 	@echo 'Building server'
-	g++ -o bin/server bin/Main.o bin/Model.o bin/Server.o bin/GPU.o MemoryBlock.o
+	g++ -o bin/server bin/Main.o bin/Model.o bin/Request.o bin/Server.o bin/GPU.o MemoryBlock.o
 	@echo 'Finished building server'
 
 bin/Main.o: src/Main.cpp
