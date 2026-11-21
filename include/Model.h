@@ -1,3 +1,4 @@
+// declaration file for Model.cpp
 #ifndef MODEL_H_
 #define MODEL_H_
 
@@ -24,5 +25,4 @@ private:
     static bool notAlphanumeric(char c);
 };
 
-
-#endif
+#endif;
