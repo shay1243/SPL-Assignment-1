@@ -15,6 +15,8 @@ public:
     MemoryBlock(const MemoryBlock& other);
     MemoryBlock(MemoryBlock&& other);
     virtual ~MemoryBlock();
+    MemoryBlock& operator=(const MemoryBlock& other);
+    MemoryBlock& operator=(MemoryBlock&& other); 
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
     int readFromBlock(std::size_t offset) const {return this->data[offset];};
