@@ -8,11 +8,13 @@
 struct PrefixMatch {
     std::size_t matchedTokens;
     std::vector<std::size_t> blockIds;
+    PrefixMatch() : matchedTokens(0), blockIds() {};
 };
 
-struct Reservation {
-    std::size_t requestId;
-    std::size_t reservedBlocks;
+struct PrefixCache {
+    std::string modelId = "";
+    std::string prefixKey = "";
+    std::size_t blockId = 0;
 };
 
 class MemoryBlock;
@@ -23,6 +25,11 @@ class Request;
 class GPU{
 public:
     GPU(std::size_t blocksNum, std::size_t blockSize);
+    GPU(const GPU& other);
+    GPU(GPU&& other);
+    ~GPU();
+    GPU& operator=(const GPU& other);
+    GPU& operator=(GPU&& other);
     std::size_t availableSlots() const;
     std::size_t getBlocksForMemory(std::size_t memory) const;
     void reserve(std::size_t n, const Request& request);
@@ -43,10 +50,10 @@ public:
 private:
     std::size_t blocksNum;
     std::size_t blockSize;
-    std::size_t reservedBlocks;   //need to add reservation tracking by request
-    std::vector<Reservation> reservations;
+    std::size_t reservedBlocks;   
     std::size_t activeBlocks;
     std::vector<MemoryBlock*> memory;
+    std::vector<PrefixCache> blockCaches;  //caching implementation
 
     std::size_t findAvilableBlock(const Request& request);
 };
