@@ -8,8 +8,8 @@
 
 using namespace std;
 
-GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum), blockSize(blkSize), memory(blkNum, nullptr), reservedBlocks(0), activeBlocks(0) {    
-}
+GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum), 
+            blockSize(blkSize), memory(blkNum, nullptr), reservedBlocks(0), activeBlocks(0), reservations() {}
 
 size_t GPU::availableSlots() const {
     return (this->blocksNum - this->reservedBlocks - this->activeBlocks);
@@ -20,19 +20,10 @@ size_t GPU::getBlocksForMemory(size_t memory) const {
 }
 
 void GPU::reserve(size_t n, const Request& request) {
-    Reservation r;
-    r.requestId = request.getId();
-    r.reservedBlocks = n;
-    this->reservations.push_back(r);
     this->reservedBlocks += n;
 }
 
 void GPU::unreserve(size_t n, const Request& request) {
-    for (size_t i = 0; i < this->reservations.size(); i++)
-    {
-        if(this->reservations[i].requestId == request.getId())
-            this->reservations.erase(this->reservations.begin() + i);
-    }
     this->reservedBlocks -= n;
 }
 
@@ -63,16 +54,21 @@ size_t GPU::findAvilableBlock(const Request& request) {
                 found = true;
             }
         }
+        delete memory[slot];
+        memory[slot] = nullptr;
+        this->activeBlocks--;
     }
     return slot;
 }
 
 void GPU::addMemoryBlock(const GenerativeRequest& request, size_t slot) {
     this->memory[slot] = new KVBlock(this->blockSize); //assumes block was freed before
+    this->activeBlocks++;
 }
 
 void GPU::addMemoryBlock(const EmbeddingRequest& request, size_t slot) {
     this->memory[slot] = new EmbeddingWorkspace(this->blockSize); //assumes block was freed before
+    this->activeBlocks++;
 }
 
 void GPU::acquire(size_t slot) {
@@ -81,28 +77,33 @@ void GPU::acquire(size_t slot) {
 
 void GPU::release(size_t slot) {
     IdleAction action = (*(this->memory[slot])).release();
-    if(action == IdleAction::Destroy) {
-        delete this->memory[slot];
-        this->memory[slot] = nullptr; //make sure there is no bad referance left
+    if(action != IdleAction::Active) {
+        if(action == IdleAction::Destroy) {
+            delete this->memory[slot];
+            this->memory[slot] = nullptr; //make sure there is no bad referance left
+        }
     }
 }
 
 void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& blocks) {
     if(this != &other) {
-        //Destroy current memory
-        for (size_t i = 0; i < this->memory.size(); i++)
-        {
-            delete this->memory[i];
+        size_t counter = 0;
+        for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
+            if(memory[i] == nullptr) {
+                memory[i] = other.memory[blocks[counter]]->clone();
+                this->activeBlocks++;
+                counter++;
+            }
         }
-        //rewrite gpu memory
-        this->blockSize = other.blockSize;
-        this->blocksNum = other.blocksNum;
-        this->memory.resize(this->blocksNum);
-        for (size_t i = 0; i < this->blocksNum; i++)
-        {
-            this->memory[i] = other.memory[i]->clone();
+        if(counter < blocks.size()) {
+            for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
+                if(memory[i]->isIdle()) {
+                    delete memory[i];
+                    memory[i] = other.memory[blocks[counter]]->clone();
+                    counter++;
+                }
+            }
         }
-        
     }
 }
 

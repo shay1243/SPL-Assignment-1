@@ -33,6 +33,7 @@ GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Mod
 
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
+    gpu.acquire(slot);
 }
 
 void GenerativeRequest::act(GPU& gpu) {
@@ -73,6 +74,7 @@ EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model&
 
 void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
+    gpu.acquire(slot);
 }
 
 void EmbeddingRequest::act(GPU& gpu) {
@@ -98,6 +100,7 @@ void EmbeddingRequest::act(GPU& gpu) {
 }
 
 string EmbeddingRequest::getOutput() const {
+    //TODO: need to finish
     return "";
 }
 
