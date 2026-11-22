@@ -201,7 +201,7 @@ PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embedding
             if(blockCaches[i].modelId == modelId)
                 matchingCaches.push_back(blockCaches[i]);
         }
-        while(matchingCaches.size() > 0) {
+        while(matchingCaches.size() > 0 && (blockNum+1)*tokensPerBlock <= promptTokens.size()) {
             for (size_t i = 0; i < tokensPerBlock; i++){
                 currentPrefix += promptTokens[i + blockNum * tokensPerBlock];
             }
