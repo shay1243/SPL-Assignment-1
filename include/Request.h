@@ -16,16 +16,18 @@ struct Adress {
 class Request{
 protected:
     int id;
-    const Model& model;
     int admissionCycle;
-    size_t currentToken;
+    std::size_t currentToken;
+    std::size_t reservedBlocks;
+    const Model& model;
     std::vector<std::string> tokens;
     std::vector<std::size_t> memoryBlocks;
     Adress activeLocation;
-    std::size_t reservedBlocks;
+    
 public:
     Request(int id, const Model& model, int admissionCycle, std::string prompt);    //done
     Request(const Request& request, const Model& model);
+    virtual ~Request() = default;
     virtual std::size_t getNeededMemory(const GPU& gpu) const=0;    //done
     virtual std::size_t getMaxNeededMemory() const=0;   //done
     virtual std::vector<std::string> getCacheableTokens() const=0;  //done
@@ -34,10 +36,7 @@ public:
     void deallocateMemory(GPU& gpu);    //done
     virtual void act(GPU& gpu)=0;   //done
     virtual bool finished() const {return currentToken == tokens.size();};
-    inline virtual void reserveMemory(GPU& gpu) {
-        this->reservedBlocks = this->getMaxNeededMemory();
-        gpu.reserve(this->reservedBlocks, *this);
-    };
+    virtual void reserveMemory(GPU& gpu) = 0;
     virtual std::string getOutput() const = 0;
     virtual std::size_t getNeedToUnreserve() const {return reservedBlocks - memoryBlocks.size();};
     int getId() const {return this->id;};
@@ -47,17 +46,19 @@ public:
 
 class GenerativeRequest: public Request{
 private:
-    std::string scriptedOutput;
-    std::size_t maxOutputTokens;
-    std::vector<std::string> sentTokens;
     std::size_t cachedBlocks;
+    std::size_t maxOutputTokens;
+    std::string scriptedOutput;
+    std::vector<std::string> sentTokens;
+    
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens);
     GenerativeRequest(const GenerativeRequest& request, const Model& model);
     virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const;
-    virtual std::size_t getNeededMemory(const GPU& gpu) const {return (this->getMaxNeededMemory() - cachedBlocks*model.getEmbeddingSize());};
+    virtual std::size_t getNeededMemory(const GPU& gpu) const;
     virtual std::size_t getMaxNeededMemory() const {return (tokens.size() + maxOutputTokens)*model.getEmbeddingSize();};
+    virtual void reserveMemory(GPU& gpu);
     virtual std::vector<std::string> getCacheableTokens() const {return this->tokens;};
     inline virtual std::string getOutput() const {
         std::string output("");
@@ -76,6 +77,7 @@ public:
     virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const;
     virtual std::size_t getNeededMemory(const GPU& gpu) const {return this->getMaxNeededMemory();};
     virtual std::size_t getMaxNeededMemory() const {return model.getEmbeddingSize() * 2;};
+    virtual void reserveMemory(GPU& gpu);
     virtual std::string getOutput() const;
     virtual std::vector<std::string> getCacheableTokens() const {return std::vector<std::string>();};
     virtual void act(GPU& gpu);

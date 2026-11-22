@@ -4,14 +4,14 @@
 
 using namespace std;
 
-Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), model(model),
-                     admissionCycle(admissionCycle), currentToken(0) , activeLocation(0,0), reservedBlocks(0), memoryBlocks(), tokens() {
+Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), admissionCycle(admissionCycle), 
+                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() , activeLocation(0,0) {
     this->tokens = model.tokenizer(prompt);
 }
 
-Request::Request(const Request& request, const Model& model) : id(request.id), model(model), 
-                    admissionCycle(request.admissionCycle), currentToken(request.currentToken), 
-                    activeLocation(request.activeLocation), tokens(request.tokens), reservedBlocks(0) {}
+Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
+                    currentToken(request.currentToken), reservedBlocks(0), model(model), 
+                    tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation){}
 
 void Request::deallocateMemory(GPU &gpu) {
     for (size_t i = 0; i < memoryBlocks.size(); i++)
@@ -26,14 +26,33 @@ void Request::deallocateMemory(GPU &gpu) {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-    maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), cachedBlocks(0), sentTokens() {}
+        cachedBlocks(0), maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens() {}
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-                                        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput) , cachedBlocks(0), sentTokens(){}
+        cachedBlocks(0),maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(){}
 
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
     gpu.acquire(slot);
+}
+
+std::size_t GenerativeRequest::getNeededMemory(const GPU& gpu) const {
+    PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    return (tokens.size() + maxOutputTokens - cache.blockIds.size())*model.getEmbeddingSize();
+}
+
+void GenerativeRequest::reserveMemory(GPU& gpu) {
+    PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    currentToken = cache.matchedTokens;
+    for (size_t i = 0; i < cache.blockIds.size(); i++)
+    {
+        memoryBlocks.push_back(cache.blockIds[i]);
+        gpu.acquire(cache.blockIds[i]);
+    }
+    cachedBlocks = cache.blockIds.size();
+    size_t requiredMemory = (tokens.size() + maxOutputTokens - cachedBlocks) * model.getEmbeddingSize();
+    gpu.reserve(requiredMemory, *this);
+    reservedBlocks = requiredMemory;
 }
 
 void GenerativeRequest::act(GPU& gpu) {
@@ -53,6 +72,7 @@ void GenerativeRequest::act(GPU& gpu) {
     this->activeLocation.offset += model.getEmbeddingSize();
     if(activeLocation.offset >= gpu.getBlockSize() && !this->finished()) {
         //need to assign prefix to block
+        gpu.assignPrefixToBlock(activeLocation.slot, sentTokens, model.getModelId());
         memoryBlocks.push_back(gpu.allocateBlock(*this));
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
@@ -75,6 +95,11 @@ EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model&
 void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
     gpu.acquire(slot);
+}
+
+void EmbeddingRequest::reserveMemory(GPU& gpu) {
+    gpu.reserve(this->getMaxNeededMemory(), *this);
+    reservedBlocks = this->getMaxNeededMemory();
 }
 
 void EmbeddingRequest::act(GPU& gpu) {
