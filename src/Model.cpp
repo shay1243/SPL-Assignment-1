@@ -62,6 +62,7 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
     //      spaces were deleted befor the splitting
     //      remove_if only moves the "removed" stuff to the end and gives the first index of the junk,
     //          added the end index for text.erase
+    //      no empty tokens
 
     std::vector<std::string> tokens;
     size_t end(0), prevEnd(0);
@@ -69,7 +70,10 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
     text.erase(std::remove_if(text.begin(), text.end(), notAlphanumericOrSpace), text.end());
     while(end != std::string::npos) {
         end = text.find(' ', prevEnd);
-        tokens.push_back(text.substr(prevEnd, end-prevEnd)); // fix: substr gets index, length of substring
+        if (prevEnd != end) // fix: no empty tokens
+        {
+            tokens.push_back(text.substr(prevEnd, end-prevEnd)); // fix: substr gets index, length of substring
+        }
         prevEnd = end + 1; // +1 because of the space
     }
     return tokens;
