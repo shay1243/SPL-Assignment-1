@@ -82,5 +82,5 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
 bool Model::notAlphanumericOrSpace(char c) {
     // peleg fix: the spaces were removed before splitting - was a problem.
     // now keeping the spaces
-    return !(isalnum(c) || c == ' ');
+    return !(isalnum(static_cast<unsigned char>(c)) || c == ' '); // fix: isalnum gets a unsigned positive byte (char) and some characters are negative
 }

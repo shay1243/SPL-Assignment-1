@@ -25,4 +25,4 @@ private:
     static bool notAlphanumericOrSpace(char c);
 };
 
-#endif;
+#endif
