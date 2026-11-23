@@ -40,13 +40,14 @@ public:
     void acquire(std::size_t slot);
     void release(std::size_t slot);
     void copyMemoryFromOtherGPU(const GPU& other,const std::vector<std::size_t>& blocks);
-    void assignPrefixToBlock(std::size_t block, const std::vector<std::string>& prefixTokens, const std::string& modelId);
+    void assignPrefixToBlock(std::size_t block, const std::vector<std::string>& prefixTokens, const std::string& modelId);  //needs rewrite
     int readFromBlock(std::size_t blockId, std::size_t offset) const;
     void writeToBlock(std::size_t blockId, std::size_t offset, int value);
     PrefixMatch findLongestCachedPrefix(const std::string& modelId, std::size_t embeddingSize,
                                         const std::vector<std::string>& promptTokens) const;
 
-    size_t getBlockSize() {return this->blockSize;};
+    std::size_t getBlockSize() {return this->blockSize;};
+    std::size_t getBlockNum() {return this->blocksNum;};
 private:
     std::size_t blocksNum;
     std::size_t blockSize;

@@ -35,7 +35,7 @@ public:
     virtual Request* clone(const Model& model) const = 0;
     void deallocateMemory(GPU& gpu);    //done
     virtual void act(GPU& gpu)=0;   //done
-    virtual bool finished() const {return currentToken == tokens.size();};
+    virtual bool finished() const {return currentToken == tokens.size();};  //needs rework
     virtual void reserveMemory(GPU& gpu) = 0;
     virtual std::string getOutput() const = 0;
     virtual std::size_t getNeedToUnreserve() const {return reservedBlocks - memoryBlocks.size();};

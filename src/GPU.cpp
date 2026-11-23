@@ -146,6 +146,15 @@ void GPU::release(size_t slot) {
         if(action == IdleAction::Destroy) {
             delete this->memory[slot];
             this->memory[slot] = nullptr; //make sure there is no bad referance left
+            this->blockCaches[slot] = PrefixCache();
+        }
+        else {
+            if(this->blockCaches[slot].prefixKey == "") {
+                //delete if not cached
+                delete this->memory[slot];
+                memory[slot] = nullptr;
+                this->blockCaches[slot] = PrefixCache();
+            }
         }
     }
 }
@@ -173,13 +182,20 @@ void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& bl
 }
 
 void GPU::assignPrefixToBlock(size_t block, const vector<string>& prefixTokens, const string& modelId) {
-    this->blockCaches[block].modelId = modelId;
+    //need to check if cache exists already
     string key("");
     for (size_t i = 0; i < prefixTokens.size(); i++){
         key += prefixTokens[i];
     }
-    this->blockCaches[block].prefixKey = key;
-    this->blockCaches[block].blockId = block;
+    bool alreadyCached = false;
+    for (size_t i = 0; i < blockCaches.size() && !alreadyCached; i++)
+        if(blockCaches[i].modelId == modelId && blockCaches[i].prefixKey == key)
+            alreadyCached = true;
+    if(!alreadyCached) {
+        this->blockCaches[block].modelId = modelId;
+        this->blockCaches[block].prefixKey = key;
+        this->blockCaches[block].blockId = block;
+    }
 }
 
 int GPU::readFromBlock(size_t blockId, size_t offset) const {

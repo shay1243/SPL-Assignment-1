@@ -4,8 +4,9 @@
 #include <vector>
 #include <string>
 
+#include "GPU.h"
+
 class Request;
-class GPU;
 
 struct GPUConfig{
     std::size_t memoryBytes;
@@ -42,6 +43,8 @@ class SchedulingPolicy;
 class Server{
 private:
     Config readConfig(std::string configPath) const;
+    bool checkIfFits(size_t slot);
+    void tryToSubmit(size_t slot);
 
     std::vector<GPU> gpus;
     std::vector<Model*> models;
@@ -49,6 +52,7 @@ private:
     std::vector<Request*> waitingRequests;
     std::vector<Request*> activeRequests;
     SchedulingPolicy* policy;
+    std::size_t cycle;
 public:
     Server(std::string configPath);
     Server(const Server& other);
