@@ -17,7 +17,7 @@ GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSi
                     if(other.memory[i] != nullptr) {
                         memory[i] = other.memory[i]->clone();
                         blockCaches[i] = other.blockCaches[i];
-                        for (size_t j = 0; j < other.memory[i]->getRefCount(); j++)
+                        for (int j = 0; j < other.memory[i]->getRefCount(); j++)
                             this->acquire(i);
                     }
                 }
@@ -53,7 +53,7 @@ GPU& GPU::operator=(const GPU& other) {
         for (size_t i = 0; i < memory.size(); i++){
             if(other.memory[i] != nullptr) {
                 this->memory[i] = other.memory[i]->clone();
-                for (size_t j = 0; j < other.memory[i]->getRefCount(); j++)
+                for (int j = 0; j < other.memory[i]->getRefCount(); j++)
                 this->acquire(i);
             }
         }
@@ -219,7 +219,7 @@ void GPU::writeToBlock(size_t blockId, size_t offset, int value) {
 }
 
 PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embeddingSize,
-    const vector<string>& promptTokens) const {
+    const vector<string>& promptTokens) const { //Rewrite later
         vector<PrefixCache> matchingCaches;
         size_t tokensPerBlock = blockSize/embeddingSize;
         string currentPrefix = "";
