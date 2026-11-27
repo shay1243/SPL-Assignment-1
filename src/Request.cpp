@@ -26,10 +26,10 @@ void Request::deallocateMemory(GPU &gpu) {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-        cachedBlocks(0), maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens() {}
+        cachedBlocks(0), maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false) {}
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-        cachedBlocks(0),maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(){}
+        cachedBlocks(0),maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(), isDecoding(false){}
 
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
@@ -77,6 +77,12 @@ void GenerativeRequest::act(GPU& gpu) {
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
     }
+    if(!isDecoding && currentToken == tokens.size()) {
+        tokens.clear();
+        tokens = model.tokenizer(scriptedOutput);
+        currentToken = 0;
+        isDecoding = true;
+    }
 }
 
 string GenerativeRequest::getOutput() const {
@@ -90,6 +96,10 @@ string GenerativeRequest::getOutput() const {
 
 Request* GenerativeRequest::clone(const Model& model) const {
     return new GenerativeRequest(*this, model);
+}
+
+bool GenerativeRequest::finished() const {
+    return (isDecoding && currentToken == maxOutputTokens);
 }
 
 /* ------------------------

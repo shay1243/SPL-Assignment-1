@@ -7,10 +7,10 @@
 #include "Model.h"
 #include "GPU.h"
 
-struct Adress {
+struct Address {
     size_t slot;
     size_t offset;
-    Adress(size_t s, size_t o) : slot(s), offset(o){}
+    Address(size_t s, size_t o) : slot(s), offset(o){}
 };
 
 class Request{
@@ -22,7 +22,7 @@ protected:
     const Model& model;
     std::vector<std::string> tokens;
     std::vector<std::size_t> memoryBlocks;
-    Adress activeLocation;
+    Address activeLocation;
     
 public:
     Request(int id, const Model& model, int admissionCycle, std::string prompt);    //done
@@ -35,7 +35,7 @@ public:
     virtual Request* clone(const Model& model) const = 0;
     void deallocateMemory(GPU& gpu);    //done
     virtual void act(GPU& gpu)=0;   //done
-    virtual bool finished() const {return currentToken == tokens.size();};  //needs rework
+    virtual bool finished() const = 0;  //needs rework
     virtual void reserveMemory(GPU& gpu) = 0;
     virtual std::string getOutput() const = 0;
     virtual std::size_t getNeedToUnreserve() const {return reservedBlocks - memoryBlocks.size();};
@@ -50,6 +50,7 @@ private:
     std::size_t maxOutputTokens;
     std::string scriptedOutput;
     std::vector<std::string> sentTokens;
+    bool isDecoding;
     
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
@@ -63,6 +64,7 @@ public:
     virtual std::string getOutput() const;
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
+    virtual bool finished() const;
 };
 
 class EmbeddingRequest: public Request{
@@ -77,6 +79,7 @@ public:
     virtual std::vector<std::string> getCacheableTokens() const {return std::vector<std::string>();};
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
+    virtual bool finished() const {return this->currentToken == tokens.size();};
 
 private:
     std::vector<int> calculatedVectors;
