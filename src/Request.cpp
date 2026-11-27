@@ -79,6 +79,15 @@ void GenerativeRequest::act(GPU& gpu) {
     }
 }
 
+string GenerativeRequest::getOutput() const {
+    size_t prevSpace = 0;
+    for (size_t i = 0; i < maxOutputTokens; i++)
+    {
+        prevSpace = scriptedOutput.find(' ', prevSpace);
+    }
+    return scriptedOutput.substr(0, prevSpace);
+}
+
 Request* GenerativeRequest::clone(const Model& model) const {
     return new GenerativeRequest(*this, model);
 }
@@ -88,9 +97,9 @@ Request* GenerativeRequest::clone(const Model& model) const {
 ------------------------ */
 
 EmbeddingRequest::EmbeddingRequest(int id, const Model& model, int admissionCycle, std::string prompt) : 
-Request(id, model, admissionCycle, prompt) {}
+Request(id, model, admissionCycle, prompt), calculatedVectors() {}
 
-EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model) {}
+EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model), calculatedVectors() {}
 
 void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
@@ -115,6 +124,11 @@ void EmbeddingRequest::act(GPU& gpu) {
 
     //need to find slot and offset
     this->model.generateTokenEmbedding(sentTokens, gpu, activeLocation.slot, activeLocation.offset);
+    for (size_t i = 0; i < model.getEmbeddingSize(); i++)
+    {
+        calculatedVectors.push_back(gpu.readFromBlock(activeLocation.slot, activeLocation.offset + i));
+    }
+    
 
     this->activeLocation.offset += model.getEmbeddingSize();
     if(activeLocation.offset >= gpu.getBlockSize() && !this->finished()) {
@@ -125,8 +139,13 @@ void EmbeddingRequest::act(GPU& gpu) {
 }
 
 string EmbeddingRequest::getOutput() const {
-    //TODO: need to finish
-    return "";
+    long sum = 0;
+    for (size_t i = 0; i < calculatedVectors.size(); i++)
+    {
+        sum += calculatedVectors[i];
+    }
+    
+    return std::to_string(sum/calculatedVectors.size());
 }
 
 Request* EmbeddingRequest::clone(const Model& model) const {

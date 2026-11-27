@@ -17,6 +17,8 @@ GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSi
                     if(other.memory[i] != nullptr) {
                         memory[i] = other.memory[i]->clone();
                         blockCaches[i] = other.blockCaches[i];
+                        for (size_t j = 0; j < other.memory[i]->getRefCount(); j++)
+                            this->acquire(i);
                     }
                 }
             }
@@ -49,9 +51,13 @@ GPU& GPU::operator=(const GPU& other) {
         this->activeBlocks = other.activeBlocks;
         this->memory.resize(this->blocksNum);
         for (size_t i = 0; i < memory.size(); i++){
-            this->memory[i] = other.memory[i]->clone();
-            this->blockCaches = other.blockCaches;
+            if(other.memory[i] != nullptr) {
+                this->memory[i] = other.memory[i]->clone();
+                for (size_t j = 0; j < other.memory[i]->getRefCount(); j++)
+                this->acquire(i);
+            }
         }
+        this->blockCaches = other.blockCaches;
     }
     return *this;
 }
@@ -70,8 +76,8 @@ GPU& GPU::operator=(GPU&& other) {
         for (size_t i = 0; i < memory.size(); i++){
             this->memory[i] = other.memory[i];
             other.memory[i] = nullptr;
-            this->blockCaches = other.blockCaches;
         }
+        this->blockCaches = other.blockCaches;
     }
     return *this;
 }
@@ -81,7 +87,7 @@ size_t GPU::availableSlots() const {
 }
 
 size_t GPU::getBlocksForMemory(size_t memory) const {
-    return (this->blockSize + memory - 1) / memory;
+    return (memory + blockSize - 1) / blockSize;
 }
 
 void GPU::reserve(size_t n, const Request& request) {
@@ -114,29 +120,29 @@ size_t GPU::findAvilableBlock(const Request& request) {
         //Evict first idle block
         for (size_t i = 0; i < memory.size() && !found; i++)
         {
-            if(memory[i]->isIdle()) {
+            if(memory[i] != nullptr && memory[i]->isIdle()) {
                 slot = i;
                 found = true;
             }
         }
         delete memory[slot];
         memory[slot] = nullptr;
-        this->activeBlocks--;
+        blockCaches[slot] = PrefixCache();
     }
     return slot;
 }
 
 void GPU::addMemoryBlock(const GenerativeRequest& request, size_t slot) {
     this->memory[slot] = new KVBlock(this->blockSize); //assumes block was freed before
-    this->activeBlocks++;
 }
 
 void GPU::addMemoryBlock(const EmbeddingRequest& request, size_t slot) {
     this->memory[slot] = new EmbeddingWorkspace(this->blockSize); //assumes block was freed before
-    this->activeBlocks++;
 }
 
 void GPU::acquire(size_t slot) {
+    if(memory[slot]->getRefCount() == 0)
+        this->activeBlocks++;
     (*(this->memory[slot])).acquire();
 }
 
@@ -156,33 +162,39 @@ void GPU::release(size_t slot) {
                 this->blockCaches[slot] = PrefixCache();
             }
         }
+        activeBlocks--;
     }
 }
 
 void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& blocks) {
     if(this != &other) {
         size_t counter = 0;
+        vector<size_t> copiedSlots;
         for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
             if(memory[i] == nullptr) {
                 memory[i] = other.memory[blocks[counter]]->clone();
-                this->activeBlocks++;
+                blockCaches[i] = other.blockCaches[blocks[counter]];
+                this->acquire(i);   //used to prevent overriding
                 counter++;
+                copiedSlots.push_back(i);
             }
         }
         if(counter < blocks.size()) {
             for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
-                if(memory[i]->isIdle()) {
+                if(memory[i] != nullptr && memory[i]->isIdle()) {
                     delete memory[i];
                     memory[i] = other.memory[blocks[counter]]->clone();
+                    blockCaches[i] = other.blockCaches[blocks[counter]];
                     counter++;
                 }
             }
         }
+        for (size_t i = 0; i < copiedSlots.size(); i++)
+            this->release(copiedSlots[i]);
     }
 }
 
 void GPU::assignPrefixToBlock(size_t block, const vector<string>& prefixTokens, const string& modelId) {
-    //need to check if cache exists already
     string key("");
     for (size_t i = 0; i < prefixTokens.size(); i++){
         key += prefixTokens[i];
@@ -213,11 +225,13 @@ PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embedding
         string currentPrefix = "";
         size_t blockNum = 0;
         PrefixMatch bestMatch;
+        bool matchFound = true;
         for (size_t i = 0; i < blockCaches.size(); i++){
             if(blockCaches[i].modelId == modelId)
                 matchingCaches.push_back(blockCaches[i]);
         }
-        while(matchingCaches.size() > 0 && (blockNum+1)*tokensPerBlock <= promptTokens.size()) {
+        while(matchingCaches.size() > 0 && (blockNum+1)*tokensPerBlock <= promptTokens.size() && matchFound) {
+            matchFound = false;
             for (size_t i = 0; i < tokensPerBlock; i++){
                 currentPrefix += promptTokens[i + blockNum * tokensPerBlock];
             }
@@ -226,10 +240,12 @@ PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embedding
                     matchingCaches.erase(matchingCaches.begin() + i);
                     i--;
                 }
-                else if(matchingCaches[i].prefixKey == currentPrefix) {
+                else if(matchingCaches[i].prefixKey == currentPrefix && !matchFound) {
                     bestMatch.blockIds.push_back(matchingCaches[i].blockId);
+                    matchFound = true;
                 }
             }  
+            blockNum++;
         }
         bestMatch.matchedTokens = bestMatch.blockIds.size() * tokensPerBlock;
         return bestMatch;

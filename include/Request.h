@@ -60,12 +60,7 @@ public:
     virtual std::size_t getMaxNeededMemory() const {return (tokens.size() + maxOutputTokens)*model.getEmbeddingSize();};
     virtual void reserveMemory(GPU& gpu);
     virtual std::vector<std::string> getCacheableTokens() const {return this->tokens;};
-    inline virtual std::string getOutput() const {
-        std::string output("");
-        for (size_t i = 0; i < maxOutputTokens; i++)
-            output += tokens[i];
-        return output;
-    };
+    virtual std::string getOutput() const;
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
 };
@@ -82,6 +77,9 @@ public:
     virtual std::vector<std::string> getCacheableTokens() const {return std::vector<std::string>();};
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
+
+private:
+    std::vector<int> calculatedVectors;
 };
 
 #endif

@@ -23,6 +23,7 @@ public:
     void writeToBlock(std::size_t offset, int value) {this->data[offset] = value;};
     void acquire() {this->refCount++;};
     IdleAction release();
+    int getRefCount() {return this->refCount;};
     bool isIdle() {return this->refCount==0;};
 };
 
