@@ -19,7 +19,7 @@ public:
     MemoryBlock& operator=(const MemoryBlock& other); // copy assignment
     MemoryBlock& operator=(MemoryBlock&& other) noexcept; // move assignment
 
-    ~MemoryBlock(); // destructor
+    virtual ~MemoryBlock(); // destructor
 
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
