@@ -12,11 +12,20 @@ protected:
     int* data;
 public:
     MemoryBlock(size_t size);
-    MemoryBlock(const MemoryBlock& other);
-    MemoryBlock(MemoryBlock&& other);
-    virtual ~MemoryBlock();
+    MemoryBlock(const MemoryBlock& other); // copy constructor
+    MemoryBlock(MemoryBlock&& other); // move constructor
+        
+    // peleg fixes: finishing rule of 5
+    MemoryBlock& operator=(const MemoryBlock& other); // copy assignment
+    MemoryBlock& operator=(MemoryBlock&& other) noexcept; // move assignment
+
+    ~MemoryBlock(); // destructor
+
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
+
+
+
     int readFromBlock(std::size_t offset) const {return this->data[offset];};
     void writeToBlock(std::size_t offset, int value) {this->data[offset] = value;};
     void acquire() {this->refCount++;};
