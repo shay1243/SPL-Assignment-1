@@ -7,14 +7,13 @@ MEMORYBLOCK
 ------------*/
 
 // regular constructor
-MemoryBlock::MemoryBlock(size_t s) : size(s), refCount(0) {
-    this->data = new int[size]();// the () is for 0 initialization
+MemoryBlock::MemoryBlock(size_t s) : size(s), refCount(0), data(new int[s]()){
+    
 }
 
 
 // copy constructor
-MemoryBlock::MemoryBlock(const MemoryBlock& other) : size(other.size), refCount(0){
-    this->data = new int[size]();
+MemoryBlock::MemoryBlock(const MemoryBlock& other) : size(other.size), refCount(0), data(new int[other.size]()){
     for (size_t i = 0; i < size; i++)
     {
         this->data[i] = other.data[i];
@@ -22,8 +21,7 @@ MemoryBlock::MemoryBlock(const MemoryBlock& other) : size(other.size), refCount(
 }
 
 // move constructor
-MemoryBlock::MemoryBlock(MemoryBlock&& other) : size(other.size), refCount(other.refCount){
-    this->data = other.data;
+MemoryBlock::MemoryBlock(MemoryBlock&& other) : size(other.size), refCount(other.refCount), data(other.data){
     other.data = nullptr;
 }
 
