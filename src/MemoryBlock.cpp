@@ -81,30 +81,6 @@ KVBlock::KVBlock(const KVBlock& other) : MemoryBlock(other) {}
 
 KVBlock::KVBlock(KVBlock&& other) : MemoryBlock(std::move(other)) {}
 
-KVBlock& KVBlock::operator=(const KVBlock& other) {
-    if(this != &other) {
-        delete[] this->data;
-        this->size = other.size;
-        this->refCount = 0;
-        this->data = new int[this->size];
-        for (size_t i = 0; i < this->size; i++)
-        {
-            this->data[i] = other.data[i];
-        }   
-    }
-    return *this;
-}
-
-KVBlock& KVBlock::operator=(KVBlock&& other) {
-    if(this != &other) {
-        delete[] this->data;
-        this->size = other.size;
-        this->refCount = 0;
-        this->data = other.data;
-        other.data = nullptr;
-    }
-    return *this;
-}
 
 MemoryBlock* KVBlock::clone() const {
     MemoryBlock* clone = new KVBlock(*this);
@@ -121,30 +97,6 @@ EmbeddingWorkspace::EmbeddingWorkspace(const EmbeddingWorkspace& other) : Memory
 
 EmbeddingWorkspace::EmbeddingWorkspace(EmbeddingWorkspace&& other) : MemoryBlock(std::move(other)) {};
 
-EmbeddingWorkspace& EmbeddingWorkspace::operator=(const EmbeddingWorkspace& other) {
-    if(this != &other) {
-        delete[] this->data;
-        this->size = other.size;
-        this->refCount = 0;
-        this->data = new int[this->size];
-        for (size_t i = 0; i < this->size; i++)
-        {
-            this->data[i] = other.data[i];
-        }   
-    }
-    return *this;
-}
-
-EmbeddingWorkspace& EmbeddingWorkspace::operator=(EmbeddingWorkspace&& other) {
-    if(this != &other) {
-        delete[] this->data;
-        this->size = other.size;
-        this->refCount = 0;
-        this->data = other.data;
-        other.data = nullptr;
-    }
-    return *this;
-}
 
 MemoryBlock* EmbeddingWorkspace::clone() const {
     return new EmbeddingWorkspace(*this);
