@@ -5,8 +5,7 @@
 #include <string>
 
 #include "GPU.h"
-
-class Request;
+#include "Request.h"
 
 struct GPUConfig{
     std::size_t memoryBytes;

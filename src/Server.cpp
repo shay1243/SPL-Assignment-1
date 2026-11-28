@@ -4,7 +4,6 @@
 #include "json.hpp"
 
 #include "Server.h"
-#include "Request.h"
 #include "SchedulingPolicy.h"
 
 using namespace std;
@@ -104,6 +103,7 @@ Server::Server(const Server& other) : gpus(other.gpus), models(other.models),
 void Server::serve() {
     while (step())
     {
+        cycle++;
     }
     //print summery
     cout << "summery: cycles = " << this->cycle << "cache hits = " << "evictions = " << endl;
@@ -116,25 +116,30 @@ bool Server::step() {
             if(checkIfFits(i)) {
                 Request* request = nonSubmittedRequests[i];
                 waitingRequests.push_back(request);
-                nonSubmittedRequests.erase(nonSubmittedRequests.begin() + i);//move row outside if?
+                //nonSubmittedRequests.erase(nonSubmittedRequests.begin() + i);//move row outside if?
                 //move to waiting
             }
             else {
                 delete nonSubmittedRequests[i]; //do i need this delete?
-                nonSubmittedRequests.erase(nonSubmittedRequests.begin() + i);
                 //do i need to decrease index?
             }
+            nonSubmittedRequests.erase(nonSubmittedRequests.begin() + i);
+            i--;
         }
     }
     vector<int> examinationOrder = policy->choose(waitingRequests, gpus);
+    vector<size_t> toBeDeleted;
     for (size_t i = 0; i < examinationOrder.size(); i++)
     {
         Request* request = waitingRequests[examinationOrder[i]];
-        waitingRequests.erase(waitingRequests.begin() + i);
         bool success = request->examine(*this);
-        if(!success)
-            waitingRequests.push_back(request);     //will affect order of examination, need to fix;
+        if(success) 
+            toBeDeleted.push_back(i);
+        //will affect order of examination, need to fix;
     }
+    
+    //need to finish toBeDeleted
+    
     for (size_t i = 0; i < activeRequests.size(); i++)
     {
         if(!activeRequests[i].request->finished())
@@ -148,7 +153,6 @@ bool Server::step() {
         }
     }
     
-    cycle++;
     return (nonSubmittedRequests.size() + waitingRequests.size() + activeRequests.size()) > 0;
 }
 
