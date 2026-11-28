@@ -21,6 +21,7 @@ public:
 
     virtual ~MemoryBlock(); // destructor
 
+
     virtual IdleAction onLastRelease() const = 0;
     virtual MemoryBlock* clone() const = 0;
 
@@ -30,6 +31,7 @@ public:
     void writeToBlock(std::size_t offset, int value) {this->data[offset] = value;};
     void acquire() {this->refCount++;};
     IdleAction release();
+    int getRefCount() {return this->refCount;};
     bool isIdle() {return this->refCount==0;};
 };
 
@@ -38,8 +40,6 @@ public:
     KVBlock(size_t size);
     KVBlock(const KVBlock& other);
     KVBlock(KVBlock&& other);
-    KVBlock& operator=(const KVBlock& other);
-    KVBlock& operator=(KVBlock&& other);
     virtual IdleAction onLastRelease() const {return IdleAction::KeepCached;};
     virtual MemoryBlock* clone() const;
 };
@@ -49,8 +49,6 @@ public:
     EmbeddingWorkspace(size_t size);
     EmbeddingWorkspace(const EmbeddingWorkspace& other);
     EmbeddingWorkspace(EmbeddingWorkspace&& other);
-    EmbeddingWorkspace& operator=(const EmbeddingWorkspace& other);
-    EmbeddingWorkspace& operator=(EmbeddingWorkspace&& other);
     virtual IdleAction onLastRelease() const {return IdleAction::Destroy;};
     virtual MemoryBlock* clone() const;
 };

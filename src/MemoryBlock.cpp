@@ -14,6 +14,7 @@ MemoryBlock::MemoryBlock(size_t s) : size(s), refCount(0), data(new int[s]()){
 
 // copy constructor
 MemoryBlock::MemoryBlock(const MemoryBlock& other) : size(other.size), refCount(0), data(new int[other.size]()){
+
     for (size_t i = 0; i < size; i++)
     {
         this->data[i] = other.data[i];
@@ -59,6 +60,7 @@ MemoryBlock& MemoryBlock::operator=(const MemoryBlock& other){
 MemoryBlock::~MemoryBlock() {
     delete[] this->data;
 }
+
 
 IdleAction MemoryBlock::release() {
     this->refCount--;

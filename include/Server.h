@@ -4,8 +4,8 @@
 #include <vector>
 #include <string>
 
-class Request;
-class GPU;
+#include "GPU.h"
+#include "Request.h"
 
 struct GPUConfig{
     std::size_t memoryBytes;
@@ -36,24 +36,35 @@ struct Config{
     std::string policy;
 };
 
+struct RequestManager {
+    Request* request;
+    size_t gpuSlot;
+};
+
 class Model;
 class SchedulingPolicy;
 
 class Server{
 private:
     Config readConfig(std::string configPath) const;
+    bool checkIfFits(size_t slot);
 
     std::vector<GPU> gpus;
     std::vector<Model*> models;
     std::vector<Request*> nonSubmittedRequests;
     std::vector<Request*> waitingRequests;
-    std::vector<Request*> activeRequests;
+    std::vector<RequestManager> activeRequests;
     SchedulingPolicy* policy;
+    std::size_t cycle;
 public:
     Server(std::string configPath);
     Server(const Server& other);
-    bool step();
-    void serve();
+    //need to complete rule of 5
+    bool step();    //need to finish
+    void serve();   //need to run outputs
+
+    bool Administer(GenerativeRequest* request);
+    bool Administer(EmbeddingRequest* request);
 };
 
 #endif
