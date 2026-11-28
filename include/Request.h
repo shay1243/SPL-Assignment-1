@@ -7,6 +7,8 @@
 #include "Model.h"
 #include "GPU.h"
 
+class Server;
+
 struct Address {
     size_t slot;
     size_t offset;
@@ -42,6 +44,8 @@ public:
     int getId() const {return this->id;};
     const Model& getModel() const {return this->model;};
     int getAdmissionCycle() const {return this->admissionCycle;};
+
+    virtual bool examine(Server& server) = 0;
 };
 
 class GenerativeRequest: public Request{
@@ -65,6 +69,9 @@ public:
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
     virtual bool finished() const;
+
+    virtual bool examine(Server& server);
+    size_t getNeededIdleBlocks(const GPU& gpu) const;
 };
 
 class EmbeddingRequest: public Request{
@@ -80,6 +87,8 @@ public:
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
     virtual bool finished() const {return this->currentToken == tokens.size();};
+
+    virtual bool examine(Server& server);
 
 private:
     std::vector<int> calculatedVectors;

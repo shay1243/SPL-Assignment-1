@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <vector>
 
+#include "MemoryBlock.h"
+
 struct PrefixMatch {
     std::size_t matchedTokens;
     std::vector<std::size_t> blockIds;
@@ -17,7 +19,6 @@ struct PrefixCache {
     std::size_t blockId = 0;
 };
 
-class MemoryBlock;
 class GenerativeRequest;
 class EmbeddingRequest;
 class Request;
@@ -48,6 +49,7 @@ public:
 
     std::size_t getBlockSize() {return this->blockSize;};
     std::size_t getBlockNum() {return this->blocksNum;};
+    bool isBlockActive(size_t slot) const {return (memory[slot] != nullptr && memory[slot]->getRefCount() > 0);};
 private:
     std::size_t blocksNum;
     std::size_t blockSize;

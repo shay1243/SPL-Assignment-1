@@ -1,6 +1,7 @@
 #include "Request.h"
 #include "Model.h"
 #include "GPU.h"
+#include "Server.h"
 
 using namespace std;
 
@@ -38,19 +39,21 @@ void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
 
 std::size_t GenerativeRequest::getNeededMemory(const GPU& gpu) const {
     PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
-    return (tokens.size() + maxOutputTokens - cache.blockIds.size())*model.getEmbeddingSize();
+    return (tokens.size() + maxOutputTokens - cache.matchedTokens) * model.getEmbeddingSize();
 }
 
 void GenerativeRequest::reserveMemory(GPU& gpu) {
     PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    for (size_t i = 0; i < cache.matchedTokens; i++)
+        sentTokens.push_back(tokens[i]);
     currentToken = cache.matchedTokens;
     for (size_t i = 0; i < cache.blockIds.size(); i++)
     {
         memoryBlocks.push_back(cache.blockIds[i]);
         gpu.acquire(cache.blockIds[i]);
     }
-    cachedBlocks = cache.blockIds.size();
-    size_t requiredMemory = (tokens.size() + maxOutputTokens - cachedBlocks) * model.getEmbeddingSize();
+    size_t requiredMemory = (tokens.size() + maxOutputTokens - cache.matchedTokens) * model.getEmbeddingSize();
+    requiredMemory = gpu.getBlocksForMemory(requiredMemory);
     gpu.reserve(requiredMemory, *this);
     reservedBlocks = requiredMemory;
 }
@@ -70,12 +73,14 @@ void GenerativeRequest::act(GPU& gpu) {
     this->model.generateTokenEmbedding(this->sentTokens, gpu, activeLocation.slot, activeLocation.offset);
 
     this->activeLocation.offset += model.getEmbeddingSize();
-    if(activeLocation.offset >= gpu.getBlockSize() && !this->finished()) {
+    if(activeLocation.offset >= gpu.getBlockSize()) {
         //need to assign prefix to block
         gpu.assignPrefixToBlock(activeLocation.slot, sentTokens, model.getModelId());
-        memoryBlocks.push_back(gpu.allocateBlock(*this));
-        activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
-        activeLocation.offset = 0;
+        if(!this->finished()) {
+            memoryBlocks.push_back(gpu.allocateBlock(*this));
+            activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
+            activeLocation.offset = 0; 
+        }
     }
     if(!isDecoding && currentToken == tokens.size()) {
         tokens.clear();
@@ -87,11 +92,15 @@ void GenerativeRequest::act(GPU& gpu) {
 
 string GenerativeRequest::getOutput() const {
     size_t prevSpace = 0;
-    for (size_t i = 0; i < maxOutputTokens; i++)
-    {
-        prevSpace = scriptedOutput.find(' ', prevSpace);
+    if(maxOutputTokens < model.tokenizer(scriptedOutput).size()) {
+        for (size_t i = 0; i <= maxOutputTokens; i++)
+        {
+            prevSpace = scriptedOutput.find(' ', prevSpace + 1);
+        }
+        return scriptedOutput.substr(0, prevSpace);
     }
-    return scriptedOutput.substr(0, prevSpace);
+    else
+        return scriptedOutput;
 }
 
 Request* GenerativeRequest::clone(const Model& model) const {
@@ -100,6 +109,23 @@ Request* GenerativeRequest::clone(const Model& model) const {
 
 bool GenerativeRequest::finished() const {
     return (isDecoding && currentToken == maxOutputTokens);
+}
+
+bool GenerativeRequest::examine(Server& server) {
+    return server.Administer(this);
+}
+
+size_t GenerativeRequest::getNeededIdleBlocks(const GPU& gpu) const {
+    size_t blockAmount = 0;
+    PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+
+    for (size_t i = 0; i < cache.blockIds.size(); i++)
+    {
+        if(!gpu.isBlockActive(cache.blockIds[i]))
+            blockAmount++;
+    }
+    
+    return blockAmount;
 }
 
 /* ------------------------
@@ -117,8 +143,9 @@ void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
 }
 
 void EmbeddingRequest::reserveMemory(GPU& gpu) {
-    gpu.reserve(this->getMaxNeededMemory(), *this);
-    reservedBlocks = this->getMaxNeededMemory();
+    size_t neededBlocks = gpu.getBlocksForMemory(this->getMaxNeededMemory());
+    gpu.reserve(neededBlocks, *this);
+    reservedBlocks = neededBlocks;
 }
 
 void EmbeddingRequest::act(GPU& gpu) {
@@ -160,4 +187,8 @@ string EmbeddingRequest::getOutput() const {
 
 Request* EmbeddingRequest::clone(const Model& model) const {
     return new EmbeddingRequest(*this, model);
+}
+
+bool EmbeddingRequest::examine(Server& server) {
+    return server.Administer(this);
 }

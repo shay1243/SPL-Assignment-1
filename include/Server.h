@@ -37,6 +37,11 @@ struct Config{
     std::string policy;
 };
 
+struct RequestManager {
+    Request* request;
+    GPU& gpu;
+};
+
 class Model;
 class SchedulingPolicy;
 
@@ -50,14 +55,18 @@ private:
     std::vector<Model*> models;
     std::vector<Request*> nonSubmittedRequests;
     std::vector<Request*> waitingRequests;
-    std::vector<Request*> activeRequests;
+    std::vector<RequestManager> activeRequests;
     SchedulingPolicy* policy;
     std::size_t cycle;
 public:
     Server(std::string configPath);
     Server(const Server& other);
-    bool step();
-    void serve();
+    //need to complete rule of 5
+    bool step();    //need to finish
+    void serve();   //need to run outputs
+
+    bool Administer(GenerativeRequest* request);
+    bool Administer(EmbeddingRequest* request);
 };
 
 #endif

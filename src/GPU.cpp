@@ -4,7 +4,6 @@
 
 #include "GPU.h"
 #include "Request.h"
-#include "MemoryBlock.h"
 
 using namespace std;
 
