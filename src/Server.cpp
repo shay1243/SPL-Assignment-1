@@ -135,9 +135,21 @@ bool Server::step() {
         if(!success)
             waitingRequests.push_back(request);     //will affect order of examination, need to fix;
     }
-    // run requests
+    for (size_t i = 0; i < activeRequests.size(); i++)
+    {
+        if(!activeRequests[i].request->finished())
+            activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
+        else {
+            cout << "finished " << activeRequests[i].request->getId() << " cycle = " << cycle << " gpu = " << 
+                activeRequests[i].gpuSlot << " output: " << activeRequests[i].request->getOutput() << endl;
+            activeRequests[i].request->deallocateMemory(gpus[activeRequests[i].gpuSlot]);
+            activeRequests.erase(activeRequests.begin() + i);
+            i--;
+        }
+    }
+    
     cycle++;
-    return true;
+    return (nonSubmittedRequests.size() + waitingRequests.size() + activeRequests.size()) > 0;
 }
 
 bool Server::checkIfFits(size_t slot) {
@@ -160,7 +172,7 @@ bool Server::Administer(GenerativeRequest* request) {
         bool availableMemory = false;
         availableMemory = gpus[i].getBlocksForMemory(request->getNeededMemory(gpus[i])) + request->getNeededIdleBlocks(gpus[i]) < gpus[i].availableSlots();
         if(!administered) {
-            if(availableMemory) {   //Need to add idle cached blocks caclulation
+            if(availableMemory) {
                 administered = true;
                 slot = i;
             }
@@ -174,8 +186,10 @@ bool Server::Administer(GenerativeRequest* request) {
         }
     }
     if(administered) {
-        RequestManager manager{request, gpus[slot]};
+        RequestManager manager{request, slot};
         activeRequests.push_back(manager);
+        request->reserveMemory(gpus[slot]);
+        //need to copy blocks from other gpus
         //need to reserve memory
     }
 
@@ -187,8 +201,9 @@ bool Server::Administer(EmbeddingRequest* request) {
     for (size_t i = 0; i < gpus.size() && !administered; i++)
     {
         if(gpus[i].availableSlots() >= request->getMaxNeededMemory()) {
-            RequestManager manager{request, gpus[i]};
+            RequestManager manager{request, i};
             activeRequests.push_back(manager);
+            request->reserveMemory(gpus[i]);
             //need to reserve memory
             administered = true;
         }  //maxNeededMemory == neededMemory for embedding
@@ -196,7 +211,7 @@ bool Server::Administer(EmbeddingRequest* request) {
     return administered;
 }
 
-void Server::tryToSubmit(size_t slot) {
+/*void Server::tryToSubmit(size_t slot) {
     bool submited = false;
     Request* request = waitingRequests[slot];
     GPU& best = gpus[0];
@@ -204,11 +219,11 @@ void Server::tryToSubmit(size_t slot) {
     {
         
         //maybe double dispatch?
-        /*if(waitingRequests[slot]->getNeededMemory(gpus[i]) <= gpus[i].availableSlots()) {   //need to make sure i dont overfill because of caching
+        if(waitingRequests[slot]->getNeededMemory(gpus[i]) <= gpus[i].availableSlots()) {   //need to make sure i dont overfill because of caching
             submited = true;
             //need to think about how gpus manage requests
             //maybe gpus have to track their requests?
             //also need to think about prefix finding
-        }*/
+        }
     }
-}
+}*/

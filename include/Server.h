@@ -39,7 +39,7 @@ struct Config{
 
 struct RequestManager {
     Request* request;
-    GPU& gpu;
+    size_t gpuSlot;
 };
 
 class Model;
@@ -49,7 +49,6 @@ class Server{
 private:
     Config readConfig(std::string configPath) const;
     bool checkIfFits(size_t slot);
-    void tryToSubmit(size_t slot);
 
     std::vector<GPU> gpus;
     std::vector<Model*> models;
