@@ -1,6 +1,6 @@
 # Makefile of the project
 # co authored by Peleg Laufer and Shay
-bin/server: bin/Server.o bin/Main.o bin/Model.o bin/MemoryBlock.o bin/GPU.o bin/Request.p bin/SchedulingPolicy.o
+bin/server: bin/Server.o bin/Main.o bin/Model.o bin/MemoryBlock.o bin/GPU.o bin/Request.o bin/SchedulingPolicy.o
 	g++ -o bin/server bin/*.o
 
 
