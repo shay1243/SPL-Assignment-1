@@ -127,18 +127,21 @@ bool Server::step() {
             i--;
         }
     }
-    vector<int> examinationOrder = policy->choose(waitingRequests, gpus);
-    vector<size_t> toBeDeleted;
-    for (size_t i = 0; i < examinationOrder.size(); i++)
-    {
-        Request* request = waitingRequests[examinationOrder[i]];
-        bool success = request->examine(*this);
-        if(success) 
-            toBeDeleted.push_back(i);
-        //will affect order of examination, need to fix;
-    }
+    vector<const Request*> constRequestQueue (waitingRequests.begin(), waitingRequests.end());
+    vector<int> examinationOrder = policy->choose(constRequestQueue, gpus);
     
-    //need to finish toBeDeleted
+    vector<Request*> waitingCopy;
+    for (size_t i = 0; i < examinationOrder.size(); i++)
+        waitingCopy.push_back(waitingRequests[examinationOrder[i]]);
+    waitingRequests = waitingCopy;
+
+    for (size_t i = 0; i < waitingRequests.size(); i++)
+    {
+        if(waitingRequests[i]->examine(*this)) {
+            waitingRequests.erase(waitingRequests.begin() + i);
+            i--;
+        }
+    }
     
     for (size_t i = 0; i < activeRequests.size(); i++)
     {
@@ -148,6 +151,7 @@ bool Server::step() {
             cout << "finished " << activeRequests[i].request->getId() << " cycle = " << cycle << " gpu = " << 
                 activeRequests[i].gpuSlot << " output: " << activeRequests[i].request->getOutput() << endl;
             activeRequests[i].request->deallocateMemory(gpus[activeRequests[i].gpuSlot]);
+            delete activeRequests[i].request;
             activeRequests.erase(activeRequests.begin() + i);
             i--;
         }
@@ -174,7 +178,7 @@ bool Server::Administer(GenerativeRequest* request) {
     for (size_t i = 0; i < gpus.size(); i++)
     {
         bool availableMemory = false;
-        availableMemory = gpus[i].getBlocksForMemory(request->getNeededMemory(gpus[i])) + request->getNeededIdleBlocks(gpus[i]) < gpus[i].availableSlots();
+        availableMemory = gpus[i].getBlocksForMemory(request->getNeededMemory(gpus[i])) + request->getNeededIdleBlocks(gpus[i]) <= gpus[i].availableSlots();
         if(!administered) {
             if(availableMemory) {
                 administered = true;
@@ -204,7 +208,7 @@ bool Server::Administer(EmbeddingRequest* request) {
     bool administered = false;
     for (size_t i = 0; i < gpus.size() && !administered; i++)
     {
-        if(gpus[i].availableSlots() >= request->getMaxNeededMemory()) {
+        if(gpus[i].availableSlots() >= gpus[i].getBlocksForMemory(request->getMaxNeededMemory())) {
             RequestManager manager{request, i};
             activeRequests.push_back(manager);
             request->reserveMemory(gpus[i]);
