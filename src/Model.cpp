@@ -1,5 +1,6 @@
 #include <cstdint>
 #include <algorithm>
+#include <cctype> // for isalnum
 
 #include "Model.h"
 #include "GPU.h"
@@ -70,13 +71,21 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
     text.erase(std::remove_if(text.begin(), text.end(), notAlphanumericOrSpace), text.end());
     while(end != std::string::npos) {
         end = text.find(' ', prevEnd);
-        if (prevEnd != end) // fix: no empty tokens
+        if (prevEnd != end && end != std::string::npos) // fix: no empty tokens
         {
             tokens.push_back(text.substr(prevEnd, end-prevEnd)); // fix: substr gets index, length of substring
         }
         prevEnd = end + 1; // +1 because of the space
     }
     return tokens;
+}
+
+std::size_t Model::getEmbeddingSize() const {
+    return this->embeddingSize;
+}
+
+std::string Model::getModelId() const {
+    return this->modelId;
 }
 
 bool Model::notAlphanumericOrSpace(char c) {
