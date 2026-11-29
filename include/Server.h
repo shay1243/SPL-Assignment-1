@@ -59,6 +59,10 @@ private:
 public:
     Server(std::string configPath);
     Server(const Server& other);
+    Server(Server&& other);
+    ~Server();
+    Server& operator=(const Server& other);
+    Server& operator=(Server&& other);
     //need to complete rule of 5
     bool step();    //need to finish
     void serve();   //need to run outputs

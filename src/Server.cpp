@@ -100,6 +100,87 @@ Server::Server(const Server& other) : gpus(other.gpus), models(other.models),
     this->policy = other.policy->clone();
 }
 
+Server::Server(Server&& other) : gpus(other.gpus), models(other.models), 
+                nonSubmittedRequests(other.nonSubmittedRequests), waitingRequests(other.waitingRequests), 
+                activeRequests(other.activeRequests), policy(other.policy), cycle(other.cycle) {
+    other.gpus.clear();
+    other.models.clear();
+    other.nonSubmittedRequests.clear();
+    other.waitingRequests.clear();
+    other.activeRequests.clear();
+    other.policy = nullptr;
+}
+
+Server::~Server() {
+    for (size_t i = 0; i < models.size(); i++)
+        delete models[i];
+    for (size_t i = 0; i < nonSubmittedRequests.size(); i++)
+        delete nonSubmittedRequests[i];
+    for (size_t i = 0; i < waitingRequests.size(); i++)
+        delete waitingRequests[i];
+    for (size_t i = 0; i < activeRequests.size(); i++)
+        delete activeRequests[i].request;
+    delete policy;
+}
+
+Server& Server::operator=(const Server& other) {
+    if(&other != this) {
+        this->gpus.clear();
+        for (size_t i = 0; i < other.gpus.size(); i++)
+            this->gpus.push_back(other.gpus[i]);
+        for (size_t i = 0; i < this->models.size(); i++)
+            delete this->models[i];
+        this->models.clear();
+        for (size_t i = 0; i < other.models.size(); i++)
+            this->models.push_back(other.models[i].clone());
+        for (size_t i = 0; i < this->nonSubmittedRequests.size(); i++)
+            delete this->nonSubmittedRequests[i];
+        this->nonSubmittedRequests.clear();
+        for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++)
+            this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(other.nonSubmittedRequests[i]->getModel()));
+        for (size_t i = 0; i < this->waitingRequests.size(); i++)
+            delete this->waitingRequests[i];
+        this->waitingRequests.clear();
+        for (size_t i = 0; i < other.waitingRequests.size(); i++)
+            this->waitingRequests.push_back(other.waitingRequests[i]->clone(other.waitingRequests[i]->getModel()));
+        for (size_t i = 0; i < this->activeRequests.size(); i++)
+            delete this->activeRequests[i].request;
+        this->activeRequests.clear();
+        for (size_t i = 0; i < other.activeRequests.size(); i++)
+            this->activeRequests.push_back({other.activeRequests[i].request->clone(other.activeRequests[i].request->getModel()), other.activeRequests[i].gpuSlot});
+
+        this->policy = other.policy->clone();
+        this->cycle = other.cycle;
+    }
+}
+
+Server& Server::operator=(Server&& other) {
+    if(&other != this) {
+        this->gpus.clear();
+        this->gpus = other.gpus;
+        other.gpus.clear();
+        for (size_t i = 0; i < this->models.size(); i++)
+            delete this->models[i];
+        this->models = other.models;
+        other.models.clear();
+        for (size_t i = 0; i < this->nonSubmittedRequests.size(); i++)
+            delete this->nonSubmittedRequests[i];
+        this->nonSubmittedRequests = other.nonSubmittedRequests;
+        other.nonSubmittedRequests.clear();
+        for (size_t i = 0; i < this->waitingRequests.size(); i++)
+            delete this->waitingRequests[i];
+        this->waitingRequests = other.waitingRequests;
+        other.waitingRequests.clear();
+        for (size_t i = 0; i < this->activeRequests.size(); i++)
+            delete this->activeRequests[i].request;
+        this->activeRequests = other.activeRequests;
+        other.activeRequests.clear();
+
+        this->policy = other.policy->clone();
+        this->cycle = other.cycle;
+    }
+}
+
 void Server::serve() {
     while (step())
     {
@@ -120,6 +201,7 @@ bool Server::step() {
                 //move to waiting
             }
             else {
+                cout << "rejected " << nonSubmittedRequests[i]->getId() << " cycle=" << cycle << endl;
                 delete nonSubmittedRequests[i]; //do i need this delete?
                 //do i need to decrease index?
             }
@@ -145,11 +227,11 @@ bool Server::step() {
     
     for (size_t i = 0; i < activeRequests.size(); i++)
     {
-        if(!activeRequests[i].request->finished())
-            activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
-        else {
-            cout << "finished " << activeRequests[i].request->getId() << " cycle = " << cycle << " gpu = " << 
-                activeRequests[i].gpuSlot << " output: " << activeRequests[i].request->getOutput() << endl;
+        activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
+
+        if(!activeRequests[i].request->finished()) {
+            cout << "finished " << activeRequests[i].request->getId() << " cycle " << cycle << " gpu = " << 
+                activeRequests[i].gpuSlot << ": " << activeRequests[i].request->getOutput() << endl;
             activeRequests[i].request->deallocateMemory(gpus[activeRequests[i].gpuSlot]);
             delete activeRequests[i].request;
             activeRequests.erase(activeRequests.begin() + i);
