@@ -56,23 +56,31 @@ Model::Model(const std::string& id, std::size_t embeddingSize) : modelId(id), em
 
 std::vector<std::string> Model::tokenizer(std::string text) const {
     //split string by spaces and remove non digit/letter characters
+
+    // fixes peleg:
+    //      substr(int index, int length) not start and end
+    //      spaces were deleted befor the splitting
+    //      remove_if only moves the "removed" stuff to the end and gives the first index of the junk,
+    //          added the end index for text.erase
+    //      no empty tokens
+
     std::vector<std::string> tokens;
     size_t end(0), prevEnd(0);
-
-    text.erase(std::remove_if(text.begin(), text.end(), notAlphanumeric));
-
-    //text.erase(std::__remove_if(text.begin(), text.end(), isalnum));    //removes special characters
-
+    //text.erase(std::__remove_if(text.begin(), text.end(), isalnum));
+    text.erase(std::remove_if(text.begin(), text.end(), notAlphanumericOrSpace), text.end());
     while(end != std::string::npos) {
         end = text.find(' ', prevEnd);
-        tokens.push_back(text.substr(prevEnd, end));
+        if (prevEnd != end) // fix: no empty tokens
+        {
+            tokens.push_back(text.substr(prevEnd, end-prevEnd)); // fix: substr gets index, length of substring
+        }
         prevEnd = end + 1; // +1 because of the space
     }
-
     return tokens;
-    //insert token with tokens.push_back(token)
 }
 
-bool Model::notAlphanumeric(char c) {
-    return !isalnum(c);
+bool Model::notAlphanumericOrSpace(char c) {
+    // peleg fix: the spaces were removed before splitting - was a problem.
+    // now keeping the spaces
+    return !(isalnum(static_cast<unsigned char>(c)) || c == ' '); // fix: isalnum gets a unsigned positive byte (char) and some characters are negative
 }
