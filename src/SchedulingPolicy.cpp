@@ -17,7 +17,7 @@ ArrivalOrderPolicy* ArrivalOrderPolicy::clone() const {
 ----------------------*/
 
 std::vector<int> ShortestJobPolicy::choose(const std::vector<Request*>& eligible, const std::vector<GPU>& gpus) const {
-
+    std::vector<int> ret = new 
 }
 
 ShortestJobPolicy* ShortestJobPolicy::clone() const {

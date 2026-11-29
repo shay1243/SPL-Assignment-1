@@ -47,8 +47,8 @@ public:
     PrefixMatch findLongestCachedPrefix(const std::string& modelId, std::size_t embeddingSize,
                                         const std::vector<std::string>& promptTokens) const;
 
-    std::size_t getBlockSize() {return this->blockSize;};
-    std::size_t getBlockNum() {return this->blocksNum;};
+    std::size_t getBlockSize() const;
+    std::size_t getBlockNum() const;
     bool isBlockActive(size_t slot) const {return (memory[slot] != nullptr && memory[slot]->getRefCount() > 0);};
 private:
     std::size_t blocksNum;

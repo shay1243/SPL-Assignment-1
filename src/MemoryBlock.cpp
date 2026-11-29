@@ -27,10 +27,10 @@ MemoryBlock::MemoryBlock(MemoryBlock&& other) : size(other.size), refCount(other
 }
 
 // move assignment
-MemoryBlock& MemoryBlock::operator=(MemoryBlock&& other) noexcept{
+MemoryBlock& MemoryBlock::operator=(MemoryBlock&& other){
     if (&other != this){
         this->size = other.size;
-        this->refCount = other.refCount;
+        this->refCount = 0;
         delete [] this->data;
         this->data = other.data;
         other.data = nullptr;

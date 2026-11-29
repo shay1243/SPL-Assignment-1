@@ -219,6 +219,9 @@ void GPU::writeToBlock(size_t blockId, size_t offset, int value) {
     this->memory[blockId]->writeToBlock(offset, value);
 }
 
+size_t GPU::getBlockSize() const{return this->blockSize;}
+size_t GPU::getBlockNum() const{return this->blocksNum;}
+
 PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embeddingSize,
     const vector<string>& promptTokens) const { //Rewrite later
         vector<PrefixCache> matchingCaches;
