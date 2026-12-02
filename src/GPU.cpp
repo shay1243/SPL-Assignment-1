@@ -9,9 +9,11 @@
 
 using namespace std;
 
+// regular constructor
 GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum), 
             blockSize(blkSize), reservedBlocks(0), activeBlocks(0), memory(blkNum, nullptr), blockCaches(blkNum) {}
 
+// copy onstructor
 GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
                 reservedBlocks(0), activeBlocks(other.activeBlocks), memory(other.blocksNum, nullptr), blockCaches(other.blocksNum) {
                 for (size_t i = 0; i < blocksNum; i++){
@@ -24,6 +26,7 @@ GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSi
                 }
             }
 
+// move constructor
 GPU::GPU(GPU&& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
             reservedBlocks(other.reservedBlocks), activeBlocks(other.activeBlocks), memory(blocksNum, nullptr), blockCaches(blocksNum){
                 for (size_t i = 0; i < blocksNum; i++){
@@ -35,27 +38,30 @@ GPU::GPU(GPU&& other) : blocksNum(other.blocksNum), blockSize(other.blockSize),
                 }
             }
 
+// destructor
 GPU::~GPU() {
     for (size_t i = 0; i < memory.size(); i++)
         delete memory[i];
 }
 
+// copy assignemnt
 GPU& GPU::operator=(const GPU& other) {
     if(this != &other) {
         for (size_t i = 0; i < memory.size(); i++){
             if(memory[i] != nullptr)
                 delete memory[i];
+                memory[i] = nullptr; // to prevent dangling reference
         }
         this->blockSize = other.blockSize;
         this->blocksNum = other.blocksNum;
-        this->reservedBlocks = 0;
-        this->activeBlocks = other.activeBlocks;
+        this->reservedBlocks = 0; // TODO: check if to change to other.reservedBlocks
+        this->activeBlocks = 0;
         this->memory.resize(this->blocksNum);
         for (size_t i = 0; i < memory.size(); i++){
             if(other.memory[i] != nullptr) {
                 this->memory[i] = other.memory[i]->clone();
                 for (int j = 0; j < other.memory[i]->getRefCount(); j++)
-                this->acquire(i);
+                    this->acquire(i);
             }
         }
         this->blockCaches = other.blockCaches;

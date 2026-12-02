@@ -25,12 +25,14 @@ class Request;
 
 class GPU{
 public:
+
     GPU(std::size_t blocksNum, std::size_t blockSize);
     GPU(const GPU& other);
     GPU(GPU&& other);
     ~GPU();
     GPU& operator=(const GPU& other);
     GPU& operator=(GPU&& other);
+    
     std::size_t availableSlots() const;
     std::size_t getBlocksForMemory(std::size_t memory) const;
     void reserve(std::size_t n, const Request& request);
