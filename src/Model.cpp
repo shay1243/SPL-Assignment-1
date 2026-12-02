@@ -84,3 +84,7 @@ bool Model::notAlphanumericOrSpace(char c) {
     // now keeping the spaces
     return !(isalnum(static_cast<unsigned char>(c)) || c == ' '); // fix: isalnum gets a unsigned positive byte (char) and some characters are negative
 }
+
+Model* Model::clone() const {
+    return new Model(this->modelId, this->embeddingSize);
+}

@@ -128,6 +128,10 @@ size_t GenerativeRequest::getNeededIdleBlocks(const GPU& gpu) const {
     return blockAmount;
 }
 
+PrefixMatch GenerativeRequest::findLongestPrefix(GPU& gpu) {
+    return gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+}
+
 /* ------------------------
     Embedding request
 ------------------------ */
