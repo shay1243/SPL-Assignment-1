@@ -4,7 +4,7 @@
    ArrivalOrderPolicy
 ----------------------*/
 
-std::vector<int> ArrivalOrderPolicy::choose(const std::vector<Request*>& eligible, const std::vector<GPU>& gpus) const {
+std::vector<int> ArrivalOrderPolicy::choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const {
 
 }
 
@@ -16,7 +16,7 @@ ArrivalOrderPolicy* ArrivalOrderPolicy::clone() const {
    ShortestJobPolicy
 ----------------------*/
 
-std::vector<int> ShortestJobPolicy::choose(const std::vector<Request*>& eligible, const std::vector<GPU>& gpus) const {
+std::vector<int> ShortestJobPolicy::choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const {
     std::vector<int> ret = new 
 }
 
@@ -28,7 +28,7 @@ ShortestJobPolicy* ShortestJobPolicy::clone() const {
    LongestPrefixPolicy
 ----------------------*/
 
-std::vector<int> LongestPrefixPolicy::choose(const std::vector<Request*>& eligible, const std::vector<GPU>& gpus) const {
+std::vector<int> LongestPrefixPolicy::choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const {
 
 }
 

@@ -100,6 +100,67 @@ Server::Server(const Server& other) : gpus(other.gpus), models(other.models),
     this->policy = other.policy->clone();
 }
 
+Server::Server(Server&& other) : gpus(other.gpus), models(other.models), 
+                nonSubmittedRequests(other.nonSubmittedRequests), waitingRequests(other.waitingRequests), 
+                activeRequests(other.activeRequests), policy(other.policy), cycle(other.cycle) {
+    other.gpus.clear();
+    other.models.clear();
+    other.nonSubmittedRequests.clear();
+    other.waitingRequests.clear();
+    other.activeRequests.clear();
+    other.policy = nullptr;
+}
+
+Server::~Server() {
+    this->clear();
+}
+
+Server& Server::operator=(const Server& other) {
+    if(&other != this) {
+        this->clear();
+        this->gpus.clear();
+        for (size_t i = 0; i < other.gpus.size(); i++)
+            this->gpus.push_back(GPU(other.gpus[i]));
+        this->models.clear();
+        for (size_t i = 0; i < other.models.size(); i++)
+            this->models.push_back(other.models[i]->clone());
+        this->nonSubmittedRequests.clear();
+        for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++)
+            this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(other.nonSubmittedRequests[i]->getModel()));
+        this->waitingRequests.clear();
+        for (size_t i = 0; i < other.waitingRequests.size(); i++)
+            this->waitingRequests.push_back(other.waitingRequests[i]->clone(other.waitingRequests[i]->getModel()));
+        this->activeRequests.clear();
+        for (size_t i = 0; i < other.activeRequests.size(); i++)
+            this->activeRequests.push_back({other.activeRequests[i].request->clone(other.activeRequests[i].request->getModel()), other.activeRequests[i].gpuSlot});
+
+        this->policy = other.policy->clone();
+        this->cycle = other.cycle;
+    }
+    return *this;
+}
+
+Server& Server::operator=(Server&& other) {
+    if(&other != this) {
+        this->clear();
+        this->gpus.clear();
+        this->gpus = other.gpus;
+        other.gpus.clear();
+        this->models = other.models;
+        other.models.clear();
+        this->nonSubmittedRequests = other.nonSubmittedRequests;
+        other.nonSubmittedRequests.clear();
+        this->waitingRequests = other.waitingRequests;
+        other.waitingRequests.clear();
+        this->activeRequests = other.activeRequests;
+        other.activeRequests.clear();
+
+        this->policy = other.policy->clone();
+        this->cycle = other.cycle;
+    }
+    return *this;
+}
+
 void Server::serve() {
     while (step())
     {
@@ -120,6 +181,7 @@ bool Server::step() {
                 //move to waiting
             }
             else {
+                cout << "rejected " << nonSubmittedRequests[i]->getId() << " cycle=" << cycle << endl;
                 delete nonSubmittedRequests[i]; //do i need this delete?
                 //do i need to decrease index?
             }
@@ -127,27 +189,31 @@ bool Server::step() {
             i--;
         }
     }
-    vector<int> examinationOrder = policy->choose(waitingRequests, gpus);
-    vector<size_t> toBeDeleted;
-    for (size_t i = 0; i < examinationOrder.size(); i++)
-    {
-        Request* request = waitingRequests[examinationOrder[i]];
-        bool success = request->examine(*this);
-        if(success) 
-            toBeDeleted.push_back(i);
-        //will affect order of examination, need to fix;
-    }
+    vector<const Request*> constRequestQueue (waitingRequests.begin(), waitingRequests.end());
+    vector<int> examinationOrder = policy->choose(constRequestQueue, gpus);
     
-    //need to finish toBeDeleted
+    vector<Request*> waitingCopy;
+    for (size_t i = 0; i < examinationOrder.size(); i++)
+        waitingCopy.push_back(waitingRequests[examinationOrder[i]]);
+    waitingRequests = waitingCopy;
+
+    for (size_t i = 0; i < waitingRequests.size(); i++)
+    {
+        if(waitingRequests[i]->examine(*this)) {
+            waitingRequests.erase(waitingRequests.begin() + i);
+            i--;
+        }
+    }
     
     for (size_t i = 0; i < activeRequests.size(); i++)
     {
-        if(!activeRequests[i].request->finished())
-            activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
-        else {
-            cout << "finished " << activeRequests[i].request->getId() << " cycle = " << cycle << " gpu = " << 
-                activeRequests[i].gpuSlot << " output: " << activeRequests[i].request->getOutput() << endl;
+        activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
+
+        if(!activeRequests[i].request->finished()) {
+            cout << "finished " << activeRequests[i].request->getId() << " cycle " << cycle << " gpu = " << 
+                activeRequests[i].gpuSlot << ": " << activeRequests[i].request->getOutput() << endl;
             activeRequests[i].request->deallocateMemory(gpus[activeRequests[i].gpuSlot]);
+            delete activeRequests[i].request;
             activeRequests.erase(activeRequests.begin() + i);
             i--;
         }
@@ -168,30 +234,38 @@ bool Server::checkIfFits(size_t slot) {
 }
 
 bool Server::Administer(GenerativeRequest* request) {
-    bool administered = false;
-    size_t slot = 0;
+    bool administered(false);
+    size_t slot(0);
+    size_t longestSlot(0);
+    bool foundLongerPrefix(false);
 
     for (size_t i = 0; i < gpus.size(); i++)
     {
         bool availableMemory = false;
-        availableMemory = gpus[i].getBlocksForMemory(request->getNeededMemory(gpus[i])) + request->getNeededIdleBlocks(gpus[i]) < gpus[i].availableSlots();
-        if(!administered) {
-            if(availableMemory) {
+        availableMemory = gpus[i].getBlocksForMemory(request->getNeededMemory(gpus[i])) + request->getNeededIdleBlocks(gpus[i]) <= gpus[i].availableSlots();
+        
+        if(availableMemory) {
+            if(!administered) {
                 administered = true;
                 slot = i;
             }
-        }
-        else if(availableMemory) {
-            if(request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[i])) 
+            else if(request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[i])) 
                 slot = i;
             else if(request->getNeededMemory(gpus[slot]) == request->getNeededMemory(gpus[i]) &&
                     request->getNeededIdleBlocks(gpus[slot]) > request->getNeededIdleBlocks(gpus[i])) 
                 slot = i;
         }
+        else if((!foundLongerPrefix && request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[i])) ||
+                    (foundLongerPrefix && request->getNeededMemory(gpus[longestSlot]) > request->getNeededMemory(gpus[i]))){
+            longestSlot = i;
+            foundLongerPrefix = true;
+        }
     }
     if(administered) {
         RequestManager manager{request, slot};
         activeRequests.push_back(manager);
+        if(request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[longestSlot]))
+            gpus[slot].copyMemoryFromOtherGPU(gpus[longestSlot], request->findLongestPrefix(gpus[longestSlot]).blockIds);
         request->reserveMemory(gpus[slot]);
         //need to copy blocks from other gpus
         //need to reserve memory
@@ -204,7 +278,7 @@ bool Server::Administer(EmbeddingRequest* request) {
     bool administered = false;
     for (size_t i = 0; i < gpus.size() && !administered; i++)
     {
-        if(gpus[i].availableSlots() >= request->getMaxNeededMemory()) {
+        if(gpus[i].availableSlots() >= gpus[i].getBlocksForMemory(request->getMaxNeededMemory())) {
             RequestManager manager{request, i};
             activeRequests.push_back(manager);
             request->reserveMemory(gpus[i]);
@@ -213,6 +287,18 @@ bool Server::Administer(EmbeddingRequest* request) {
         }  //maxNeededMemory == neededMemory for embedding
     }
     return administered;
+}
+
+void Server::clear() {
+    for (size_t i = 0; i < models.size(); i++)
+        delete models[i];
+    for (size_t i = 0; i < nonSubmittedRequests.size(); i++)
+        delete nonSubmittedRequests[i];
+    for (size_t i = 0; i < waitingRequests.size(); i++)
+        delete waitingRequests[i];
+    for (size_t i = 0; i < activeRequests.size(); i++)
+        delete activeRequests[i].request;
+    delete policy;
 }
 
 /*void Server::tryToSubmit(size_t slot) {

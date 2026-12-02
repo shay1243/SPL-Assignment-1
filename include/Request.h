@@ -72,6 +72,7 @@ public:
 
     virtual bool examine(Server& server);
     size_t getNeededIdleBlocks(const GPU& gpu) const;
+    PrefixMatch findLongestPrefix(GPU& gpu);
 };
 
 class EmbeddingRequest: public Request{

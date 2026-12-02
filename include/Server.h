@@ -48,6 +48,7 @@ class Server{
 private:
     Config readConfig(std::string configPath) const;
     bool checkIfFits(size_t slot);
+    void clear();
 
     std::vector<GPU> gpus;
     std::vector<Model*> models;
@@ -55,10 +56,14 @@ private:
     std::vector<Request*> waitingRequests;
     std::vector<RequestManager> activeRequests;
     SchedulingPolicy* policy;
-    std::size_t cycle;
+    int cycle;
 public:
     Server(std::string configPath);
     Server(const Server& other);
+    Server(Server&& other);
+    ~Server();
+    Server& operator=(const Server& other);
+    Server& operator=(Server&& other);
     //need to complete rule of 5
     bool step();    //need to finish
     void serve();   //need to run outputs
