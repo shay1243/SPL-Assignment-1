@@ -1,3 +1,6 @@
+/*
+ * SchedulingPolicy.cpp - the three policies (see include/SchedulingPolicy.h).
+ */
 #include "SchedulingPolicy.h"
 
 /*----------------------

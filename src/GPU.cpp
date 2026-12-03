@@ -1,11 +1,12 @@
-// 
-// 
+/*
+ * GPU.cpp - implementation of the GPU (see include/GPU.h for the big picture).
+ */
 #include <string>
 #include <cstddef>
 #include <vector>
 
 #include "GPU.h"
-#include "Request.h"
+#include "Request.h"   // needed here: we call request.allocateOneBlock(...)
 
 using namespace std;
 
@@ -14,6 +15,8 @@ GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum),
             blockSize(blkSize), reservedBlocks(0), activeBlocks(0), memory(blkNum, nullptr), blockCaches(blkNum) {}
 
 // copy onstructor
+// Deep copy: every block is cloned (clone() keeps the concrete type KVBlock/EmbeddingWorkspace).
+// A cloned block starts with refCount 0, so we call acquire() refCount times to restore it.
 GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
                 reservedBlocks(0), activeBlocks(other.activeBlocks), memory(other.blocksNum, nullptr), blockCaches(other.blocksNum) {
                 for (size_t i = 0; i < blocksNum; i++){
@@ -27,6 +30,8 @@ GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSi
             }
 
 // move constructor
+// No copying of blocks: we take other's pointers and set other's slots to nullptr,
+// so other's destructor will not delete the blocks we now own.
 GPU::GPU(GPU&& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
             reservedBlocks(other.reservedBlocks), activeBlocks(other.activeBlocks), memory(blocksNum, nullptr), blockCaches(blocksNum){
                 for (size_t i = 0; i < blocksNum; i++){
@@ -39,12 +44,15 @@ GPU::GPU(GPU&& other) : blocksNum(other.blocksNum), blockSize(other.blockSize),
             }
 
 // destructor
+// The GPU owns its blocks, so it deletes them. delete on nullptr does nothing.
+// `delete` goes through MemoryBlock* -> the virtual destructor makes it safe.
 GPU::~GPU() {
     for (size_t i = 0; i < memory.size(); i++)
         delete memory[i];
 }
 
 // copy assignemnt
+// Same idea as the copy constructor, but first we must delete the blocks we held before.
 GPU& GPU::operator=(const GPU& other) {
     if(this != &other) {
         for (size_t i = 0; i < memory.size(); i++){
@@ -54,14 +62,14 @@ GPU& GPU::operator=(const GPU& other) {
         }
         this->blockSize = other.blockSize;
         this->blocksNum = other.blocksNum;
-        this->reservedBlocks = 0; // TODO: check if to change to other.reservedBlocks
-        this->activeBlocks = 0;
+        this->reservedBlocks = 0;
+        this->activeBlocks = 0; // because incremented in acquire in the loop
         this->memory.resize(this->blocksNum);
         for (size_t i = 0; i < memory.size(); i++){
             if(other.memory[i] != nullptr) {
                 this->memory[i] = other.memory[i]->clone();
                 for (int j = 0; j < other.memory[i]->getRefCount(); j++)
-                    this->acquire(i);
+                    this->acquire(i); // also increments this->activeBlocks
             }
         }
         this->blockCaches = other.blockCaches;
@@ -69,6 +77,7 @@ GPU& GPU::operator=(const GPU& other) {
     return *this;
 }
 
+// move assignment: delete our blocks, then take other's pointers.
 GPU& GPU::operator=(GPU&& other) {
     if(this != &other) {
         for (size_t i = 0; i < memory.size(); i++){
@@ -93,6 +102,7 @@ size_t GPU::availableSlots() const {
     return (this->blocksNum - this->reservedBlocks - this->activeBlocks);
 }
 
+// Integer division rounding UP: (a + b - 1) / b. Example: 5 ints, blocks of 4 -> 2 blocks.
 size_t GPU::getBlocksForMemory(size_t memory) const {
     return (memory + blockSize - 1) / blockSize;
 }
@@ -105,6 +115,7 @@ void GPU::unreserve(size_t n, const Request& request) {
     this->reservedBlocks -= n;
 }
 
+// Find a slot, then let the request create the right kind of block in it (double dispatch).
 size_t GPU::allocateBlock(const Request& request) {
     int slot = findAvilableBlock(request);
     //need to think about what happens when request doesnt reserve enough memory
@@ -112,6 +123,8 @@ size_t GPU::allocateBlock(const Request& request) {
     return slot;
 }
 
+// 1) lowest empty slot (nullptr). 2) if none: lowest idle block -> delete it (evict),
+//    empty the slot and forget its prefix key.
 size_t GPU::findAvilableBlock(const Request& request) {
     //TODO:refactor
     size_t slot;
@@ -132,6 +145,7 @@ size_t GPU::findAvilableBlock(const Request& request) {
                 found = true;
             }
         }
+        // add counts
         delete memory[slot];
         memory[slot] = nullptr;
         blockCaches[slot] = PrefixCache();
@@ -147,12 +161,18 @@ void GPU::addMemoryBlock(const EmbeddingRequest& request, size_t slot) {
     this->memory[slot] = new EmbeddingWorkspace(this->blockSize); //assumes block was freed before
 }
 
+// A block becomes active when its refCount goes from 0 to 1 -> count it in activeBlocks.
 void GPU::acquire(size_t slot) {
     if(memory[slot]->getRefCount() == 0)
         this->activeBlocks++;
     (*(this->memory[slot])).acquire();
 }
 
+// Ask the block what to do (it answers by its concrete type, see MemoryBlock::release):
+//   Active     -> still held by someone, nothing to do.
+//   Destroy    -> EmbeddingWorkspace: delete it, empty the slot.
+//   KeepCached -> KVBlock: keep it as idle cached block, but only if it has a prefix key;
+//                 a block without a key can never be reused, so it is deleted too.
 void GPU::release(size_t slot) {
     IdleAction action = (*(this->memory[slot])).release();
     if(action != IdleAction::Active) {
@@ -173,6 +193,10 @@ void GPU::release(size_t slot) {
     }
 }
 
+// Copies the blocks of a cached prefix from another GPU (cross-GPU cache hit).
+// Pass 1: put copies in empty slots and acquire them, so pass 2 cannot evict them.
+// Pass 2: if not all were copied, evict idle blocks and put the rest there.
+// At the end, release the copies of pass 1 -> they become idle cached blocks.
 void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& blocks) {
     if(this != &other) {
         size_t counter = 0;
@@ -201,6 +225,8 @@ void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& bl
     }
 }
 
+// Builds the key string from the tokens, then checks that no other slot already has
+// this model + key (two requests computed the same prefix at the same time).
 void GPU::assignPrefixToBlock(size_t block, const vector<string>& prefixTokens, const string& modelId) {
     string key("");
     for (size_t i = 0; i < prefixTokens.size(); i++){
@@ -228,6 +254,9 @@ void GPU::writeToBlock(size_t blockId, size_t offset, int value) {
 size_t GPU::getBlockSize() const{return this->blockSize;}
 size_t GPU::getBlockNum() const{return this->blocksNum;}
 
+// t = blockSize / embeddingSize tokens per block.
+// Block k of the chain must have the key = the first (k+1)*t prompt tokens.
+// We look for block 0, then block 1, ... and stop at the first one that is missing.
 PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embeddingSize,
     const vector<string>& promptTokens) const { //Rewrite later
         vector<PrefixCache> matchingCaches;
