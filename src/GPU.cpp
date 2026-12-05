@@ -17,8 +17,10 @@ GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum),
 // copy onstructor
 // Deep copy: every block is cloned (clone() keeps the concrete type KVBlock/EmbeddingWorkspace).
 // A cloned block starts with refCount 0, so we call acquire() refCount times to restore it.
+// FIX: activeBlocks starts at 0 (acquire() counts it back up), but reservedBlocks is copied:
+// nothing counts reservations back up, and a copy made mid-run must keep them (was 0 -> one slot too many).
 GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
-                reservedBlocks(0), activeBlocks(other.activeBlocks), memory(other.blocksNum, nullptr), blockCaches(other.blocksNum) {
+                reservedBlocks(other.reservedBlocks), activeBlocks(0), memory(other.blocksNum, nullptr), blockCaches(other.blocksNum) {
                 for (size_t i = 0; i < blocksNum; i++){
                     if(other.memory[i] != nullptr) {
                         memory[i] = other.memory[i]->clone();
@@ -56,13 +58,14 @@ GPU::~GPU() {
 GPU& GPU::operator=(const GPU& other) {
     if(this != &other) {
         for (size_t i = 0; i < memory.size(); i++){
-            if(memory[i] != nullptr)
+            if(memory[i] != nullptr){
                 delete memory[i];
                 memory[i] = nullptr; // to prevent dangling reference
+            }
         }
         this->blockSize = other.blockSize;
         this->blocksNum = other.blocksNum;
-        this->reservedBlocks = 0;
+        this->reservedBlocks = other.reservedBlocks; // FIX: keep reservations (was 0), same as copy ctor
         this->activeBlocks = 0; // because incremented in acquire in the loop
         this->memory.resize(this->blocksNum);
         for (size_t i = 0; i < memory.size(); i++){
@@ -120,6 +123,10 @@ size_t GPU::allocateBlock(const Request& request) {
     int slot = findAvilableBlock(request);
     //need to think about what happens when request doesnt reserve enough memory
     request.allocateOneBlock(*this, slot);
+    // FIX: the new block uses up one reservation. acquire() already counted it in activeBlocks,
+    // so without this line it was counted twice (reserved + active). Not in acquire(): it is
+    // also called for cache hits and copies, which never reserved.
+    this->reservedBlocks--;
     return slot;
 }
 
@@ -163,8 +170,9 @@ void GPU::addMemoryBlock(const EmbeddingRequest& request, size_t slot) {
 
 // A block becomes active when its refCount goes from 0 to 1 -> count it in activeBlocks.
 void GPU::acquire(size_t slot) {
-    if(memory[slot]->getRefCount() == 0)
+    if(memory[slot]->getRefCount() == 0){
         this->activeBlocks++;
+    }
     (*(this->memory[slot])).acquire();
 }
 
