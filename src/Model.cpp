@@ -59,8 +59,12 @@ size_t offset) const {
     }
 }
 
+
+
+
 // The fields are set in the initializer list (after the `:`), before the body runs.
 Model::Model(const std::string& id, std::size_t embeddingSize) : modelId(id), embeddingSize(embeddingSize){}
+
 
 std::vector<std::string> Model::tokenizer(std::string text) const {
     //split string by spaces and remove non digit/letter characters
