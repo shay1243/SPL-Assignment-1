@@ -79,7 +79,11 @@ std::vector<int> LongestPrefixPolicy::choose(const std::vector<const Request*>& 
     for (size_t i = 0; i < requestSorter.size(); i++)
         order.push_back(requestSorter[i].index);
     
-    return order;
+    std::vector<int> reversed;
+    for (size_t i = order.size() - 1; i >= 0; i++)
+        reversed.push_back(order[i]);
+    
+    return reversed;
 }
 
 LongestPrefixPolicy* LongestPrefixPolicy::clone() const {
