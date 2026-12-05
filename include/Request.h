@@ -85,6 +85,8 @@ public:
     // Our addition (double dispatch with the Server): each subclass calls the matching
     // server.Administer(this) overload, so the Server knows the concrete type.
     virtual bool examine(Server& server) = 0;
+
+    virtual PrefixMatch findLongestPrefix(const GPU& gpu) const = 0;
 };
 
 class GenerativeRequest: public Request{
@@ -116,7 +118,7 @@ public:
     // Our additions: number of cached prefix blocks that are idle on this GPU
     // (acquiring them takes a slot), and the cached prefix itself.
     size_t getNeededIdleBlocks(const GPU& gpu) const;
-    PrefixMatch findLongestPrefix(GPU& gpu);
+    virtual PrefixMatch findLongestPrefix(const GPU& gpu) const;
 };
 
 class EmbeddingRequest: public Request{
@@ -138,6 +140,7 @@ public:
     virtual bool finished() const {return this->currentToken == tokens.size();};
 
     virtual bool examine(Server& server);
+    virtual PrefixMatch findLongestPrefix(const GPU& gpu) const;
 
 private:
     std::vector<int> calculatedVectors;   // the token vectors read back from the GPU

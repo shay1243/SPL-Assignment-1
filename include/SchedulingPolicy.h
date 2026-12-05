@@ -18,6 +18,13 @@
 class Request;
 class GPU;
 
+struct mergeValue
+{
+    int value;
+    int index;
+};
+
+
 // Abstract base class (pure virtual functions).
 class SchedulingPolicy {
 public:
@@ -25,6 +32,10 @@ public:
     virtual ~SchedulingPolicy() = default;
     virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const = 0;
     virtual SchedulingPolicy* clone() const = 0;
+
+protected:
+    void mergeSort(std::vector<mergeValue>& arr, int left, int right) const;
+    void merge(std::vector<mergeValue>& arr, int left, int mid, int right) const;
 };
 
 class ArrivalOrderPolicy : public SchedulingPolicy { 
