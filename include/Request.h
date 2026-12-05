@@ -44,6 +44,7 @@ protected:
     std::vector<std::string> tokens;         // the prompt, split by model.tokenizer
     std::vector<std::size_t> memoryBlocks;   // slots of the blocks this request holds, in order
     Address activeLocation;  // where the next vector is written
+    bool blockFinished;
 
 public:
     // Saves the fields and splits the prompt into tokens.
@@ -88,7 +89,7 @@ public:
 
 class GenerativeRequest: public Request{
 private:
-    std::size_t cachedBlocks;
+    //std::size_t cachedBlocks;
     std::size_t maxOutputTokens;     // upper bound on output tokens
     std::string scriptedOutput;      // the output the "model" will produce
     std::vector<std::string> sentTokens;   // all tokens processed so far (prompt, then output)

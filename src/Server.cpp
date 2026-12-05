@@ -287,7 +287,7 @@ bool Server::Administer(GenerativeRequest* request) {
     if(administered) {
         RequestManager manager{request, slot};
         activeRequests.push_back(manager);
-        if(request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[longestSlot]))
+        if(foundLongerPrefix && request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[longestSlot]))
             gpus[slot].copyMemoryFromOtherGPU(gpus[longestSlot], request->findLongestPrefix(gpus[longestSlot]).blockIds);
         request->reserveMemory(gpus[slot]);
         //need to copy blocks from other gpus
