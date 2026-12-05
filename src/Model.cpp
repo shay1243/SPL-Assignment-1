@@ -1,8 +1,15 @@
+/**
+ * @file Model.cpp
+ * @brief Implements Model (see Model.h for what each function does).
+ */
 #include <cstdint>
 #include <algorithm>
+#include <cctype> // for isalnum
 
 #include "Model.h"
 #include "GPU.h"
+
+// ---- Supplied by the course: mixByte, mixString, generateTokenEmbedding. DO NOT CHANGE. ----
 
 std::uint64_t Model::mixByte(std::uint64_t state, unsigned char byte) const {
     state ^= byte;
@@ -52,7 +59,12 @@ size_t offset) const {
     }
 }
 
+
+
+
+// The fields are set in the initializer list (after the `:`), before the body runs.
 Model::Model(const std::string& id, std::size_t embeddingSize) : modelId(id), embeddingSize(embeddingSize){}
+
 
 std::vector<std::string> Model::tokenizer(std::string text) const {
     //split string by spaces and remove non digit/letter characters
@@ -65,18 +77,37 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
     //      no empty tokens
 
     std::vector<std::string> tokens;
-    size_t end(0), prevEnd(0);
+    size_t end(0), prevEnd(0);   // prevEnd = where the current word starts, end = the space after it
     //text.erase(std::__remove_if(text.begin(), text.end(), isalnum));
+    // Step 1: delete all characters except letters, digits and spaces.
+    //   remove_if moves the kept characters to the front and returns where the "junk" starts;
+    //   erase(junkStart, end) then really removes the junk.
     text.erase(std::remove_if(text.begin(), text.end(), notAlphanumericOrSpace), text.end());
-    while(end != std::string::npos) {
+    // Step 2: cut the text at every space.
+    //   find returns std::string::npos ("not found") when there is no more space.
+    while (prevEnd < text.length() && end != std::string::npos){
         end = text.find(' ', prevEnd);
-        if (prevEnd != end) // fix: no empty tokens
-        {
-            tokens.push_back(text.substr(prevEnd, end-prevEnd)); // fix: substr gets index, length of substring
+        if (prevEnd != end){
+            if (end != std::string::npos){
+                tokens.push_back(text.substr(prevEnd, end-prevEnd));
+            } else{
+                tokens.push_back(text.substr(prevEnd, text.length()-prevEnd));
+            }
         }
-        prevEnd = end + 1; // +1 because of the space
+        
+
+        prevEnd = end + 1;
     }
     return tokens;
+}
+
+
+std::size_t Model::getEmbeddingSize() const {
+    return this->embeddingSize;
+}
+
+std::string Model::getModelId() const {
+    return this->modelId;
 }
 
 bool Model::notAlphanumericOrSpace(char c) {
@@ -86,5 +117,7 @@ bool Model::notAlphanumericOrSpace(char c) {
 }
 
 Model* Model::clone() const {
+    // Both fields are values (string + number), so this copy is already deep.
+    // `new` puts it on the heap, so it lives after this function returns.
     return new Model(this->modelId, this->embeddingSize);
 }

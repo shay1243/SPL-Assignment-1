@@ -1,0 +1,12 @@
+{
+  "scheduling_policy": "arrivalOrder",
+  "block_size": 4,
+  "gpus": [ { "memory_bytes": 32 } ],
+  "models": [ { "id": "g", "embedding_size": 2 } ],
+  "requests": [
+    { "id": 1, "type": "generative", "model": "g", "cycle": 0,
+      "prompt": "one two", "scripted_output": "alpha beta gamma delta", "max_output_tokens": 2 },
+    { "id": 2, "type": "generative", "model": "g", "cycle": 0,
+      "prompt": "hello", "scripted_output": "hi", "max_output_tokens": 5 }
+  ]
+}

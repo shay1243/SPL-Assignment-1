@@ -1,3 +1,6 @@
+/*
+ * SchedulingPolicy.cpp - the three policies (see include/SchedulingPolicy.h).
+ */
 #include "SchedulingPolicy.h"
 
 /*----------------------
@@ -17,7 +20,7 @@ ArrivalOrderPolicy* ArrivalOrderPolicy::clone() const {
 ----------------------*/
 
 std::vector<int> ShortestJobPolicy::choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const {
-
+    std::vector<int> ret();
 }
 
 ShortestJobPolicy* ShortestJobPolicy::clone() const {

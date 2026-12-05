@@ -1,3 +1,6 @@
+/*
+ * Server.cpp - implementation of the Server (see include/Server.h for the cycle).
+ */
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -9,6 +12,7 @@
 using namespace std;
 using json = nlohmann::json;
 
+// SUPPLIED BY THE COURSE - DO NOT CHANGE.
 Config Server::readConfig(string configPath) const{
     std::ifstream input(configPath);
     json config;
@@ -59,6 +63,8 @@ Config Server::readConfig(string configPath) const{
     return Config{blockSize, gpuConfigs, modelConfigs, requestConfigs, policy};
 }
 
+// Builds everything from the config. Each GPU has memory_bytes / block_size slots.
+// Every request gets a reference to the model with the same id.
 Server::Server(std::string configPath) : gpus(), models(), nonSubmittedRequests(), waitingRequests(), activeRequests(), policy(nullptr), cycle(0) {
     Config config = readConfig(configPath);
     for (size_t i = 0; i < config.gpus.size(); i++)
@@ -94,12 +100,14 @@ Server::Server(std::string configPath) : gpus(), models(), nonSubmittedRequests(
         this->policy = new LongestPrefixPolicy();
 }
 
+// copy constructor (must be a DEEP copy, see spec 4.4.1)
 Server::Server(const Server& other) : gpus(other.gpus), models(other.models), 
                 nonSubmittedRequests(other.nonSubmittedRequests), waitingRequests(other.waitingRequests), 
                 activeRequests(other.activeRequests), policy(nullptr), cycle(other.cycle) {
     this->policy = other.policy->clone();
 }
 
+// move constructor: take other's resources and leave other empty (safe to destroy)
 Server::Server(Server&& other) : gpus(other.gpus), models(other.models), 
                 nonSubmittedRequests(other.nonSubmittedRequests), waitingRequests(other.waitingRequests), 
                 activeRequests(other.activeRequests), policy(other.policy), cycle(other.cycle) {
@@ -111,10 +119,12 @@ Server::Server(Server&& other) : gpus(other.gpus), models(other.models),
     other.policy = nullptr;
 }
 
+// destructor: the server owns models, requests and policy -> delete them all
 Server::~Server() {
     this->clear();
 }
 
+// copy assignment: free what we own, then deep-copy other
 Server& Server::operator=(const Server& other) {
     if(&other != this) {
         this->clear();
@@ -140,6 +150,7 @@ Server& Server::operator=(const Server& other) {
     return *this;
 }
 
+// move assignment: free what we own, then take other's resources
 Server& Server::operator=(Server&& other) {
     if(&other != this) {
         this->clear();
@@ -161,6 +172,7 @@ Server& Server::operator=(Server&& other) {
     return *this;
 }
 
+// Runs cycles until nothing is left, then prints the summary line.
 void Server::serve() {
     while (step())
     {
@@ -170,7 +182,9 @@ void Server::serve() {
     cout << "summery: cycles = " << this->cycle << "cache hits = " << "evictions = " << endl;
 }
 
+// One cycle: 1. arrivals (reject or wait)  2. admission in policy order  3. act + finish
 bool Server::step() {
+    // --- 1. arrivals: requests of this cycle are rejected or move to waiting ---
     for (size_t i = 0; i < nonSubmittedRequests.size(); i++)
     {
         if(nonSubmittedRequests[i]->getAdmissionCycle() == cycle) { //maybe <= for safty?
@@ -189,6 +203,8 @@ bool Server::step() {
             i--;
         }
     }
+    // --- 2. admission ---
+    // The policy gets const pointers (it may only read) and returns the order to examine.
     vector<const Request*> constRequestQueue (waitingRequests.begin(), waitingRequests.end());
     vector<int> examinationOrder = policy->choose(constRequestQueue, gpus);
     
@@ -205,6 +221,7 @@ bool Server::step() {
         }
     }
     
+    // --- 3. every active request does one unit of work, in activation order ---
     for (size_t i = 0; i < activeRequests.size(); i++)
     {
         activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
@@ -222,6 +239,8 @@ bool Server::step() {
     return (nonSubmittedRequests.size() + waitingRequests.size() + activeRequests.size()) > 0;
 }
 
+// Rejection check: compare the blocks the request holds at the end of its run
+// (getBlocksForMemory(getMaxNeededMemory())) with the number of slots of each GPU.
 bool Server::checkIfFits(size_t slot) {
     size_t requestSize = nonSubmittedRequests[slot]->getMaxNeededMemory();
     bool fits = false;
@@ -233,6 +252,10 @@ bool Server::checkIfFits(size_t slot) {
     return fits;
 }
 
+// Admission of a generative request (spec 4.1). It fits a GPU if
+//   new blocks + idle cached blocks it will acquire <= availableSlots().
+// Among the GPUs where it fits: most cached prefix blocks, then fewest needed blocks,
+// then the lower index. If another GPU has a longer cached prefix, copy it first.
 bool Server::Administer(GenerativeRequest* request) {
     bool administered(false);
     size_t slot(0);
@@ -264,7 +287,7 @@ bool Server::Administer(GenerativeRequest* request) {
     if(administered) {
         RequestManager manager{request, slot};
         activeRequests.push_back(manager);
-        if(request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[longestSlot]))
+        if(foundLongerPrefix && request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[longestSlot]))
             gpus[slot].copyMemoryFromOtherGPU(gpus[longestSlot], request->findLongestPrefix(gpus[longestSlot]).blockIds);
         request->reserveMemory(gpus[slot]);
         //need to copy blocks from other gpus
@@ -274,6 +297,7 @@ bool Server::Administer(GenerativeRequest* request) {
     return administered;
 }
 
+// Admission of an embedding request: no cache, it needs its workspace blocks only.
 bool Server::Administer(EmbeddingRequest* request) {
     bool administered = false;
     for (size_t i = 0; i < gpus.size() && !administered; i++)
@@ -289,6 +313,7 @@ bool Server::Administer(EmbeddingRequest* request) {
     return administered;
 }
 
+// Deletes everything the server owns. (The GPUs are values: the vector destroys them.)
 void Server::clear() {
     for (size_t i = 0; i < models.size(); i++)
         delete models[i];

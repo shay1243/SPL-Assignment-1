@@ -1,0 +1,5 @@
+finished 2 cycle=4 gpu=0: [-145, 279, 72, 294]
+finished 3 cycle=5 gpu=1: hi there
+finished 1 cycle=8 gpu=0: paris is the
+finished 4 cycle=14 gpu=0: rome
+summary: cycles=15 cache_hits=2 evictions=0

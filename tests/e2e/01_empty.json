@@ -1,0 +1,7 @@
+{
+  "scheduling_policy": "arrivalOrder",
+  "block_size": 4,
+  "gpus": [ { "memory_bytes": 16 } ],
+  "models": [ { "id": "g", "embedding_size": 2 } ],
+  "requests": []
+}
