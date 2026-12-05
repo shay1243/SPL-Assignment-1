@@ -55,6 +55,8 @@ std::size_t GenerativeRequest::getNeededMemory(const GPU& gpu) const {
 // then reserve the blocks still needed for the rest of the sequence.
 void GenerativeRequest::reserveMemory(GPU& gpu) {
     PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    gpu.addCacheHits(cache.matchedTokens/(gpu.getBlockSize()/model.getEmbeddingSize()));
+
     for (size_t i = 0; i < cache.matchedTokens; i++)
         sentTokens.push_back(tokens[i]);
     currentToken = cache.matchedTokens;

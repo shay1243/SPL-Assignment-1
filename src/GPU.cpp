@@ -12,15 +12,17 @@ using namespace std;
 
 // regular constructor
 GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum), 
-            blockSize(blkSize), reservedBlocks(0), activeBlocks(0), memory(blkNum, nullptr), blockCaches(blkNum) {}
+            blockSize(blkSize), reservedBlocks(0), activeBlocks(0), memory(blkNum, nullptr), blockCaches(blkNum),
+            cacheHits(0), evictions(0){}
 
-// copy onstructor
+// copy constructor
 // Deep copy: every block is cloned (clone() keeps the concrete type KVBlock/EmbeddingWorkspace).
 // A cloned block starts with refCount 0, so we call acquire() refCount times to restore it.
 // FIX: activeBlocks starts at 0 (acquire() counts it back up), but reservedBlocks is copied:
 // nothing counts reservations back up, and a copy made mid-run must keep them (was 0 -> one slot too many).
 GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
-                reservedBlocks(other.reservedBlocks), activeBlocks(0), memory(other.blocksNum, nullptr), blockCaches(other.blocksNum) {
+                reservedBlocks(other.reservedBlocks), activeBlocks(0), memory(other.blocksNum, nullptr), blockCaches(other.blocksNum),
+                cacheHits(other.cacheHits), evictions(other.evictions) {
                 for (size_t i = 0; i < blocksNum; i++){
                     if(other.memory[i] != nullptr) {
                         memory[i] = other.memory[i]->clone();
@@ -35,7 +37,8 @@ GPU::GPU(const GPU& other) : blocksNum(other.blocksNum), blockSize(other.blockSi
 // No copying of blocks: we take other's pointers and set other's slots to nullptr,
 // so other's destructor will not delete the blocks we now own.
 GPU::GPU(GPU&& other) : blocksNum(other.blocksNum), blockSize(other.blockSize), 
-            reservedBlocks(other.reservedBlocks), activeBlocks(other.activeBlocks), memory(blocksNum, nullptr), blockCaches(blocksNum){
+            reservedBlocks(other.reservedBlocks), activeBlocks(other.activeBlocks), memory(blocksNum, nullptr), blockCaches(blocksNum),
+            cacheHits(other.cacheHits), evictions(other.evictions){
                 for (size_t i = 0; i < blocksNum; i++){
                     if(other.memory[i] != nullptr) {
                         memory[i] = other.memory[i];
@@ -68,6 +71,7 @@ GPU& GPU::operator=(const GPU& other) {
         this->reservedBlocks = other.reservedBlocks; // FIX: keep reservations (was 0), same as copy ctor
         this->activeBlocks = 0; // because incremented in acquire in the loop
         this->memory.resize(this->blocksNum);
+        
         for (size_t i = 0; i < memory.size(); i++){
             if(other.memory[i] != nullptr) {
                 this->memory[i] = other.memory[i]->clone();
@@ -76,6 +80,8 @@ GPU& GPU::operator=(const GPU& other) {
             }
         }
         this->blockCaches = other.blockCaches;
+        this->cacheHits = other.cacheHits;
+        this->evictions = other.evictions;
     }
     return *this;
 }
@@ -97,6 +103,8 @@ GPU& GPU::operator=(GPU&& other) {
             other.memory[i] = nullptr;
         }
         this->blockCaches = other.blockCaches;
+        this->cacheHits = other.cacheHits;
+        this->evictions = other.evictions;
     }
     return *this;
 }
@@ -155,6 +163,7 @@ size_t GPU::findAvilableBlock(const Request& request) {
         // add counts
         delete memory[slot];
         memory[slot] = nullptr;
+        this->evictions++;
         blockCaches[slot] = PrefixCache();
     }
     return slot;
@@ -172,7 +181,7 @@ void GPU::addMemoryBlock(const EmbeddingRequest& request, size_t slot) {
 void GPU::acquire(size_t slot) {
     if(memory[slot]->getRefCount() == 0){
         this->activeBlocks++;
-    }
+    } 
     (*(this->memory[slot])).acquire();
 }
 
@@ -222,6 +231,7 @@ void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& bl
             for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
                 if(memory[i] != nullptr && memory[i]->isIdle()) {
                     delete memory[i];
+                    this->evictions++;
                     memory[i] = other.memory[blocks[counter]]->clone();
                     blockCaches[i] = other.blockCaches[blocks[counter]];
                     counter++;
@@ -238,7 +248,7 @@ void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& bl
 void GPU::assignPrefixToBlock(size_t block, const vector<string>& prefixTokens, const string& modelId) {
     string key("");
     for (size_t i = 0; i < prefixTokens.size(); i++){
-        key += prefixTokens[i];
+        key += prefixTokens[i] + ' ';
     }
     bool alreadyCached = false;
     for (size_t i = 0; i < blockCaches.size() && !alreadyCached; i++)
@@ -277,10 +287,11 @@ PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embedding
             if(blockCaches[i].modelId == modelId)
                 matchingCaches.push_back(blockCaches[i]);
         }
+
         while(matchingCaches.size() > 0 && (blockNum+1)*tokensPerBlock <= promptTokens.size() && matchFound) {
             matchFound = false;
             for (size_t i = 0; i < tokensPerBlock; i++){
-                currentPrefix += promptTokens[i + blockNum * tokensPerBlock];
+                currentPrefix += promptTokens[i + blockNum * tokensPerBlock] + ' ';
             }
             for (size_t i = 0; i < matchingCaches.size(); i++){
                 if(matchingCaches[i].prefixKey.find(currentPrefix) == string::npos) {
@@ -297,3 +308,25 @@ PrefixMatch GPU::findLongestCachedPrefix(const string& modelId, size_t embedding
         bestMatch.matchedTokens = bestMatch.blockIds.size() * tokensPerBlock;
         return bestMatch;
     }
+
+
+
+
+
+bool GPU::isBlockActive(size_t slot) const {
+    return (memory[slot] != nullptr && memory[slot]->getRefCount() > 0);
+};
+    
+
+std::size_t GPU::getCacheHits() const{
+    return this->cacheHits;
+}
+
+
+std::size_t GPU::getEvictions() const{
+    return this->evictions;
+}
+
+void GPU::addCacheHits(size_t hits){
+    this->cacheHits += hits;
+}

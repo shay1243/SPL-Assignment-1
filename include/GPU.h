@@ -228,7 +228,15 @@ public:
      * @param slot - the slot to check
      * @return true if the slot is not empty and its block has refCount > 0
      */
-    bool isBlockActive(size_t slot) const {return (memory[slot] != nullptr && memory[slot]->getRefCount() > 0);};
+    bool isBlockActive(size_t slot) const;
+    
+
+    std::size_t getCacheHits() const; 
+
+
+    std::size_t getEvictions() const;
+
+    void addCacheHits(size_t hits);
 
 private:
     std::size_t blocksNum;        // number of slots
@@ -237,6 +245,8 @@ private:
     std::size_t activeBlocks;     // number of blocks with refCount > 0
     std::vector<MemoryBlock*> memory;      // the slots; nullptr = empty. OWNED by the GPU.
     std::vector<PrefixCache> blockCaches;  // caching implementation: model id + key of each slot
+    std::size_t cacheHits;
+    std::size_t evictions;
 
     /**
      * @brief Finds the slot for a new block (empty first, else evicts the lowest idle block).
