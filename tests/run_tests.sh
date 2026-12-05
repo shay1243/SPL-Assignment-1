@@ -11,6 +11,7 @@
 # worked out by hand, in tests/e2e/NAME.expected. The hand traces are in tests/e2e/TRACES.md.
 
 cd "$(dirname "$0")/.." || exit 1
+ulimit -c 0   # a crashing program must not write a "core" dump file
 
 VALGRIND=0
 UNIT=0

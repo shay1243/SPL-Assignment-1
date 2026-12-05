@@ -19,6 +19,7 @@
 #   valgrind --leak-check=full tests/out/unit/test_GPU --only copyCtor
 
 cd "$(dirname "$0")/../.." || exit 1
+ulimit -c 0   # a crashing test must not write a "core" dump file
 
 VALGRIND=0
 CLASSES=()
