@@ -53,7 +53,7 @@ MemoryBlock& MemoryBlock::operator=(MemoryBlock&& other){
 MemoryBlock& MemoryBlock::operator=(const MemoryBlock& other){
     if (&other != this){            // self-assignment check: a = a must not delete the data first
         this->size = other.size;
-        this->refCount = other.refCount; // refCount is copied because
+        this->refCount = 0; // refCount is copied because
         delete [] this->data;       // free our old array
         this->data = new int[size]();   // allocate a new one of the right size
         for (size_t i = 0; i < size; i++)   // and copy the values (deep copy)
@@ -147,12 +147,12 @@ EmbeddingWorkspace::EmbeddingWorkspace(const EmbeddingWorkspace& other) : Memory
 EmbeddingWorkspace::EmbeddingWorkspace(EmbeddingWorkspace&& other) : MemoryBlock(std::move(other)) {};
 
 EmbeddingWorkspace& EmbeddingWorkspace::operator=(EmbeddingWorkspace&& other){
-    EmbeddingWorkspace::operator=(std::move(other));
+    MemoryBlock::operator=(std::move(other));
     return *this;
 }
 
 EmbeddingWorkspace& EmbeddingWorkspace::operator=(const EmbeddingWorkspace& other){
-    EmbeddingWorkspace::operator=(other);
+    MemoryBlock::operator=(other);
     return *this;
 }
 
