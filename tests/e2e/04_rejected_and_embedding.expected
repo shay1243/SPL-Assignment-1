@@ -1,0 +1,4 @@
+rejected 2 cycle=0
+finished 1 cycle=0 gpu=1: [347, -703, 613, -301]
+finished 3 cycle=2 gpu=1: [-402, 110, -262, -189]
+summary: cycles=3 cache_hits=0 evictions=0
