@@ -149,7 +149,7 @@ size_t GenerativeRequest::getNeededIdleBlocks(const GPU& gpu) const {
     return blockAmount;
 }
 
-PrefixMatch GenerativeRequest::findLongestPrefix(GPU& gpu) {
+PrefixMatch GenerativeRequest::findLongestPrefix(const GPU& gpu) const {
     return gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
 }
 
@@ -219,4 +219,8 @@ Request* EmbeddingRequest::clone(const Model& model) const {
 
 bool EmbeddingRequest::examine(Server& server) {
     return server.Administer(this);
+}
+
+PrefixMatch EmbeddingRequest::findLongestPrefix(const GPU& gpu) const {
+    return PrefixMatch();
 }
