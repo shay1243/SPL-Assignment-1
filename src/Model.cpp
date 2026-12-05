@@ -81,16 +81,22 @@ std::vector<std::string> Model::tokenizer(std::string text) const {
     text.erase(std::remove_if(text.begin(), text.end(), notAlphanumericOrSpace), text.end());
     // Step 2: cut the text at every space.
     //   find returns std::string::npos ("not found") when there is no more space.
-    while(end != std::string::npos) {
+    while (prevEnd < text.length() && end != std::string::npos){
         end = text.find(' ', prevEnd);
-        if (prevEnd != end && end != std::string::npos) // fix: no empty tokens
-        {
-            tokens.push_back(text.substr(prevEnd, end-prevEnd)); // fix: substr gets index, length of substring
+        if (prevEnd != end){
+            if (end != std::string::npos){
+                tokens.push_back(text.substr(prevEnd, end-prevEnd));
+            } else{
+                tokens.push_back(text.substr(prevEnd, text.length()-prevEnd));
+            }
         }
-        prevEnd = end + 1; // +1 because of the space
+        
+
+        prevEnd = end + 1;
     }
     return tokens;
 }
+
 
 std::size_t Model::getEmbeddingSize() const {
     return this->embeddingSize;
