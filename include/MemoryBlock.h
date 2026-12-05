@@ -41,7 +41,7 @@ public:
     // Copy assignment: free our old array, then deep-copy other's array.
     MemoryBlock& operator=(const MemoryBlock& other);
     // Move assignment: free our old array, then steal other's array.
-    MemoryBlock& operator=(MemoryBlock&& other) noexcept;
+    MemoryBlock& operator=(MemoryBlock&& other);
 
     // virtual: the GPU deletes blocks through a MemoryBlock*. Without `virtual`,
     // only ~MemoryBlock would run and the derived part would not be destroyed.
