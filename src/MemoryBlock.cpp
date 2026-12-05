@@ -65,13 +65,20 @@ MemoryBlock& MemoryBlock::operator=(const MemoryBlock& other){
     return *this;
 }
 
-
 // destructor
 // data was allocated with new[], so it must be freed with delete[] (not delete).
 // delete[] on nullptr does nothing, so a moved-from block is safe to destroy.
 MemoryBlock::~MemoryBlock() {
     delete[] this->data;
 }
+
+// Read / write one int at position `offset` (0 .. size-1). No bounds check.
+int MemoryBlock::readFromBlock(std::size_t offset) const {return this->data[offset];};
+
+void MemoryBlock:: writeToBlock(std::size_t offset, int value) {this->data[offset] = value;};
+
+// One more request holds this block.
+void MemoryBlock::acquire() {this->refCount++;};
 
 // memoryBlock release
 // Returns Active while someone still holds the block.
@@ -86,6 +93,17 @@ IdleAction MemoryBlock::release() {
         return IdleAction::Active; // still in use
 }
 
+
+// Idle = cached but nobody holds it -> the GPU may evict it.
+bool MemoryBlock::isIdle() {return this->refCount==0;};
+
+int MemoryBlock::getRefCount() {return this->refCount;};
+
+
+
+
+
+
 /*----------
     KVBLOCK
 ------------*/
@@ -98,6 +116,18 @@ KVBlock::KVBlock(const KVBlock& other) : MemoryBlock(other) {}
 // std::move(other) turns `other` into an rvalue, so the base MOVE constructor is chosen.
 KVBlock::KVBlock(KVBlock&& other) : MemoryBlock(std::move(other)) {}
 
+KVBlock& KVBlock::operator=(KVBlock&& other){
+    MemoryBlock::operator=(std::move(other));
+    return *this;
+}
+
+KVBlock& KVBlock::operator=(const KVBlock& other){
+    MemoryBlock::operator=(other);
+    return *this;
+}
+
+// called when reCount is 0
+IdleAction KVBlock::onLastRelease() const {return IdleAction::KeepCached;};
 
 // clone: "virtual copy constructor". The GPU only has a MemoryBlock*, and clone()
 // lets it copy the block without knowing the concrete type. The caller owns the result.
@@ -116,6 +146,19 @@ EmbeddingWorkspace::EmbeddingWorkspace(const EmbeddingWorkspace& other) : Memory
 
 EmbeddingWorkspace::EmbeddingWorkspace(EmbeddingWorkspace&& other) : MemoryBlock(std::move(other)) {};
 
+EmbeddingWorkspace& EmbeddingWorkspace::operator=(EmbeddingWorkspace&& other){
+    EmbeddingWorkspace::operator=(std::move(other));
+    return *this;
+}
+
+EmbeddingWorkspace& EmbeddingWorkspace::operator=(const EmbeddingWorkspace& other){
+    EmbeddingWorkspace::operator=(other);
+    return *this;
+}
+
+
+// called when reCount is 0
+IdleAction EmbeddingWorkspace::onLastRelease() const {return IdleAction::Destroy;};
 
 MemoryBlock* EmbeddingWorkspace::clone() const {
     return new EmbeddingWorkspace(*this);
