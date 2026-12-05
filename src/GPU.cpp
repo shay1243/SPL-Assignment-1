@@ -211,35 +211,68 @@ void GPU::release(size_t slot) {
 }
 
 // Copies the blocks of a cached prefix from another GPU (cross-GPU cache hit).
-// Pass 1: put copies in empty slots and acquire them, so pass 2 cannot evict them.
-// Pass 2: if not all were copied, evict idle blocks and put the rest there.
-// At the end, release the copies of pass 1 -> they become idle cached blocks.
+// Pass 1: for each block: if we already have its key -> skip it, but acquire (pin) our block so it wont be deleted on the second pass;
+//         else copy it into the lowest empty slot and pin it; if no empty slot -> leftBlocks.
+// Pass 2: copy leftBlocks over the lowest idle blocks (evictions). Pinned blocks are not idle.
+// At the end, release the pinned slots -> they become idle cached blocks again.
 void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& blocks) {
     if(this != &other) {
-        size_t counter = 0;
-        vector<size_t> copiedSlots;
-        for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
-            if(memory[i] == nullptr) {
-                memory[i] = other.memory[blocks[counter]]->clone();
-                blockCaches[i] = other.blockCaches[blocks[counter]];
-                this->acquire(i);   //used to prevent overriding
-                counter++;
-                copiedSlots.push_back(i);
+        vector<size_t> copiedSlots;   // slots we acquired (pinned); released at the end
+        vector<size_t> leftBlocks;    // blocks (slots in other) that found no empty slot -> pass 2
+        size_t thisMemoryIdx = 0;
+        size_t i = 0;
+        while (i < blocks.size())
+        {
+            bool alreadyExists = false;
+            size_t existingSlot = 0;
+                for (size_t j = 0; j < this->blocksNum && !alreadyExists; j++)
+                {
+                    const PrefixCache* toCheck = &other.blockCaches[blocks[i]];
+                    if (this->blockCaches[j].modelId == toCheck->modelId &&
+                        this->blockCaches[j].prefixKey == toCheck->prefixKey){
+                            alreadyExists = true;
+                            existingSlot = j;
+                    }
+                }
+
+            if (alreadyExists){
+                this->acquire(existingSlot);
+                copiedSlots.push_back(existingSlot);
             }
-        }
-        if(counter < blocks.size()) {
-            for (size_t i = 0; i < memory.size() && counter < blocks.size(); i++){
-                if(memory[i] != nullptr && memory[i]->isIdle()) {
-                    delete memory[i];
-                    this->evictions++;
-                    memory[i] = other.memory[blocks[counter]]->clone();
-                    blockCaches[i] = other.blockCaches[blocks[counter]];
-                    counter++;
+            else {
+                while (thisMemoryIdx < this->blocksNum && this->memory[thisMemoryIdx] != nullptr){
+                    thisMemoryIdx++;
+                }
+                if (thisMemoryIdx < this->blocksNum){
+                    memory[thisMemoryIdx] = other.memory[blocks[i]]->clone();
+                    blockCaches[thisMemoryIdx] = other.blockCaches[blocks[i]];
+                    blockCaches[thisMemoryIdx].blockId = thisMemoryIdx;
+                    this->acquire(thisMemoryIdx);   //used to prevent overriding
+                    copiedSlots.push_back(thisMemoryIdx);
+
+                    thisMemoryIdx++;
+                }
+                else {
+                    leftBlocks.push_back(blocks[i]);  
                 }
             }
+            i++;
         }
-        for (size_t i = 0; i < copiedSlots.size(); i++)
-            this->release(copiedSlots[i]);
+
+        // pass 2 copy left blocks (no place so replacing idles)
+        size_t k = 0;
+        for (size_t j = 0; j < memory.size() && k < leftBlocks.size(); j++){
+            if(memory[j] != nullptr && memory[j]->isIdle()) {
+                delete memory[j];
+                this->evictions++;
+                memory[j] = other.memory[leftBlocks[k]]->clone();
+                blockCaches[j] = other.blockCaches[leftBlocks[k]];
+                blockCaches[j].blockId = j;   // OUR slot, not other's
+                k++;
+            }
+        }
+        for (size_t j = 0; j < copiedSlots.size(); j++)
+            this->release(copiedSlots[j]);
     }
 }
 
