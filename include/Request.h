@@ -96,6 +96,7 @@ private:
     std::string scriptedOutput;      // the output the "model" will produce
     std::vector<std::string> sentTokens;   // all tokens processed so far (prompt, then output)
     bool isDecoding;                 // false = still reading the prompt, true = producing output
+    std::vector<std::string> outputTokens;
 
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,

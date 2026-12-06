@@ -34,10 +34,12 @@ void Request::deallocateMemory(GPU &gpu) {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false) {}
+        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false), outputTokens() {
+            outputTokens = model.tokenizer(scriptedOutput);
+        }
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(), isDecoding(request.isDecoding) {}
+        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(), isDecoding(request.isDecoding), outputTokens(request.outputTokens) {}
 
 // Double dispatch step 2: *this is a GenerativeRequest here, so the KVBlock overload is chosen.
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
@@ -60,6 +62,8 @@ void GenerativeRequest::reserveMemory(GPU& gpu) {
     for (size_t i = 0; i < cache.matchedTokens; i++)
         sentTokens.push_back(tokens[i]);
     currentToken = cache.matchedTokens;
+    if(currentToken == tokens.size())
+        isDecoding = true;
     for (size_t i = 0; i < cache.blockIds.size(); i++)
     {
         memoryBlocks.push_back(cache.blockIds[i]);
@@ -85,15 +89,11 @@ void GenerativeRequest::act(GPU& gpu) {
         blockFinished = false;
     }
 
-    if(!isDecoding && currentToken == tokens.size()) {
-        tokens.clear();
-        tokens = model.tokenizer(scriptedOutput);
-        currentToken = 0;
-        isDecoding = true;
-    }
-
     //sends all tokens up until current
-    sentTokens.push_back(tokens[currentToken]);
+    if(!isDecoding)
+        sentTokens.push_back(tokens[currentToken]);
+    else
+        sentTokens.push_back(outputTokens[currentToken - tokens.size()]);
     currentToken++;
 
     //need to find slot and offset
@@ -105,21 +105,20 @@ void GenerativeRequest::act(GPU& gpu) {
         gpu.assignPrefixToBlock(activeLocation.slot, sentTokens, model.getModelId());
         blockFinished = true;
     }
+    if(!isDecoding && currentToken == tokens.size()) 
+        isDecoding = true;
 
 }
 
 // The scripted output, cut after maxOutputTokens words.
 string GenerativeRequest::getOutput() const {
-    size_t prevSpace = 0;
-    if(maxOutputTokens < model.tokenizer(scriptedOutput).size()) {
-        for (size_t i = 0; i < maxOutputTokens; i++)
-        {
-            prevSpace = scriptedOutput.find(' ', prevSpace + 1);
-        }
-        return scriptedOutput.substr(0, prevSpace);
+    string output = "";
+    for (size_t i = 0; i < min(outputTokens.size(), maxOutputTokens); i++) {
+        if(i > 0)
+            output += " ";
+        output += outputTokens[i];
     }
-    else
-        return scriptedOutput;
+    return output;
 }
 
 // new GenerativeRequest of the same type; the caller (Server) owns it.
@@ -128,7 +127,7 @@ Request* GenerativeRequest::clone(const Model& model) const {
 }
 
 bool GenerativeRequest::finished() const {
-    return (isDecoding && (currentToken == maxOutputTokens || currentToken == tokens.size()));
+    return (isDecoding && (currentToken >= tokens.size() + min(maxOutputTokens, outputTokens.size())));
 }
 
 // Double dispatch with the Server: `this` is a GenerativeRequest*, so the right Administer runs.
@@ -214,7 +213,7 @@ string EmbeddingRequest::getOutput() const {
     for (size_t i = 0; i < sumVector.size(); i++) {
         if(i > 0)
             output += ", ";
-        output += (sumVector[i]/static_cast<int>(currentToken));
+        output += to_string(sumVector[i]/static_cast<int>(currentToken));
     }
     output += "]";
     return output;
