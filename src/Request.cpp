@@ -7,24 +7,40 @@
 #include "GPU.h"
 #include "Server.h"   // needed for server.Administer(...) in examine()
 
+#include <algorithm> // for std::min in finished
+
 using namespace std;
 
 // `model` must be set in the initializer list: a reference must be bound when it is created.
 Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), admissionCycle(admissionCycle), 
-                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() , activeLocation(0,0), blockFinished(true) {
+                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() , activeLocation(0,0),
+                    blockFinished(true), cachedBlocksUsed(0) {
     this->tokens = model.tokenizer(prompt);
 }
 
 // Copy of `request` that refers to another model (the Server copy's model).
 Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
                     currentToken(request.currentToken), reservedBlocks(request.reservedBlocks), model(model), 
-                    tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation), blockFinished(true){}
+                    tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation), blockFinished(true),
+                    cachedBlocksUsed(request.cachedBlocksUsed){}
 
 // Called once, when the request finishes: give back every block and the unused reservation.
 void Request::deallocateMemory(GPU &gpu) {
     for (size_t i = 0; i < memoryBlocks.size(); i++)
         gpu.release(memoryBlocks[i]);
     gpu.unreserve(this->getNeedToUnreserve(), *this);
+}
+
+std::size_t Request::getNeedToUnreserve() const {
+    return reservedBlocks - (memoryBlocks.size() - getCachedBlocksUsed());
+}
+
+std::size_t Request::getCachedBlocksUsed() const {
+    return this->cachedBlocksUsed;
+}
+
+void Request::setCachedBlocksUsed(std::size_t n) {
+    this->cachedBlocksUsed = n;
 }
 
 
@@ -57,6 +73,7 @@ std::size_t GenerativeRequest::getNeededMemory(const GPU& gpu) const {
 // then reserve the blocks still needed for the rest of the sequence.
 void GenerativeRequest::reserveMemory(GPU& gpu) {
     PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    setCachedBlocksUsed(cache.blockIds.size()); // added to calculate how many blocks to unreserve
     gpu.addCacheHits(cache.matchedTokens/(gpu.getBlockSize()/model.getEmbeddingSize()));
 
     for (size_t i = 0; i < cache.matchedTokens; i++)
@@ -80,9 +97,13 @@ void GenerativeRequest::reserveMemory(GPU& gpu) {
 //   2. write its KV vector at activeLocation (generateTokenEmbedding gets the WHOLE sequence,
 //      so a token's vector depends on all the tokens before it)
 //   3. move the offset; if the block is full: give it its prefix key and open a new block
-//   4. when the prompt is done, switch to decoding: `tokens` becomes the output tokens
+//   4. when the prompt is done, switch to decoding: the next tokens come from outputTokens
 void GenerativeRequest::act(GPU& gpu) {
-    if(blockFinished && !this->finished()) {
+    // Whole prompt was cached and the answer is empty: nothing to compute.
+    // (Without this, outputTokens[0] is read from an empty vector.)
+    if(this->finished())
+        return;
+    if(blockFinished) {
         memoryBlocks.push_back(gpu.allocateBlock(*this));
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
@@ -127,6 +148,8 @@ Request* GenerativeRequest::clone(const Model& model) const {
 }
 
 bool GenerativeRequest::finished() const {
+    // currentToken counts prompt tokens + output tokens (it is never reset).
+    // An empty answer is covered too: act() sets isDecoding right after the last prompt token.
     return (isDecoding && (currentToken >= tokens.size() + min(maxOutputTokens, outputTokens.size())));
 }
 
@@ -173,18 +196,17 @@ void EmbeddingRequest::reserveMemory(GPU& gpu) {
     size_t neededBlocks = gpu.getBlocksForMemory(this->getMaxNeededMemory());
     gpu.reserve(neededBlocks, *this);
     reservedBlocks = neededBlocks;
+    for (size_t i = 0; i < neededBlocks; i++)
+        memoryBlocks.push_back(gpu.allocateBlock(*this));
+    activeLocation.slot = memoryBlocks[0];
+    
 }
 
 // One prompt token per call: write its vector into the workspace, then read it back
 // and store it in calculatedVectors (used by getOutput).
 // An embedding request passes only the CURRENT token (not the whole prefix).
 void EmbeddingRequest::act(GPU& gpu) {  //needs rewrite
-    if(memoryBlocks.size() == 0) {
-        int neededBlocks = gpu.getBlocksForMemory(this->getMaxNeededMemory());
-        for (int i = 0; i < neededBlocks; i++)
-            memoryBlocks.push_back(gpu.allocateBlock(*this));
-        activeLocation.slot = memoryBlocks[0];
-    }
+    
     vector<string> sentTokens;
     sentTokens.push_back(tokens[currentToken]);
     currentToken++;
