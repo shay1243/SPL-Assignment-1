@@ -11,7 +11,7 @@
  * The Server owns its policy (a pointer to the base class), so the policy needs clone().
  */
 #ifndef SCHEDULING_POLICY_H_
-#define SCHEDULING_POLICY_H
+#define SCHEDULING_POLICY_H_
 
 #include <vector>
 
@@ -22,6 +22,7 @@ struct mergeValue
 {
     int value;
     int index;
+    int requestId;
 };
 
 
@@ -39,16 +40,19 @@ protected:
 };
 
 class ArrivalOrderPolicy : public SchedulingPolicy { 
-    virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const;
-    virtual ArrivalOrderPolicy* clone() const;
+    public:
+        virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const;
+        virtual ArrivalOrderPolicy* clone() const;
 };
-class ShortestJobPolicy : public SchedulingPolicy { 
-    virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const;
-    virtual ShortestJobPolicy* clone() const;
+class ShortestJobPolicy : public SchedulingPolicy {
+    public: 
+        virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const;
+        virtual ShortestJobPolicy* clone() const;
 };
 class LongestPrefixPolicy : public SchedulingPolicy {
-    virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const;
-    virtual LongestPrefixPolicy* clone() const;
+    public:
+        virtual std::vector<int> choose(const std::vector<const Request*>& eligible, const std::vector<GPU>& gpus) const;
+        virtual LongestPrefixPolicy* clone() const;
 };
 
 

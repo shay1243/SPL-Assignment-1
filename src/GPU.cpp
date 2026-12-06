@@ -44,8 +44,13 @@ GPU::GPU(GPU&& other) : blocksNum(other.blocksNum), blockSize(other.blockSize),
                         memory[i] = other.memory[i];
                         other.memory[i] = nullptr;
                         blockCaches[i] = other.blockCaches[i];
+                        other.blockCaches[i] = PrefixCache();
                     }
                 }
+                other.activeBlocks = 0;
+                other.reservedBlocks = 0;
+                other.cacheHits = 0;
+                other.evictions = 0;
             }
 
 // destructor
@@ -98,13 +103,19 @@ GPU& GPU::operator=(GPU&& other) {
         this->reservedBlocks = other.reservedBlocks;
         this->activeBlocks = other.activeBlocks;
         this->memory.resize(this->blocksNum);
+        this->blockCaches.resize(this->blocksNum);
         for (size_t i = 0; i < memory.size(); i++){
             this->memory[i] = other.memory[i];
             other.memory[i] = nullptr;
+            blockCaches[i] = other.blockCaches[i];
+            other.blockCaches[i] = PrefixCache();
         }
-        this->blockCaches = other.blockCaches;
         this->cacheHits = other.cacheHits;
         this->evictions = other.evictions;
+        other.activeBlocks = 0;
+        other.reservedBlocks = 0;
+        other.cacheHits = 0;
+        other.evictions = 0;
     }
     return *this;
 }
@@ -128,7 +139,7 @@ void GPU::unreserve(size_t n, const Request& request) {
 
 // Find a slot, then let the request create the right kind of block in it (double dispatch).
 size_t GPU::allocateBlock(const Request& request) {
-    int slot = findAvilableBlock(request);
+    size_t slot = findAvilableBlock(request);
     //need to think about what happens when request doesnt reserve enough memory
     request.allocateOneBlock(*this, slot);
     // FIX: the new block uses up one reservation. acquire() already counted it in activeBlocks,
@@ -142,7 +153,7 @@ size_t GPU::allocateBlock(const Request& request) {
 //    empty the slot and forget its prefix key.
 size_t GPU::findAvilableBlock(const Request& request) {
     //TODO:refactor
-    size_t slot;
+    size_t slot = 0;
     bool found(false);
     for (size_t i = 0; i < memory.size() && !found; i++)
     {
@@ -160,11 +171,15 @@ size_t GPU::findAvilableBlock(const Request& request) {
                 found = true;
             }
         }
-        // add counts
-        delete memory[slot];
-        memory[slot] = nullptr;
-        this->evictions++;
-        blockCaches[slot] = PrefixCache();
+        if (found){
+            delete memory[slot];
+            memory[slot] = nullptr;
+            this->evictions++;
+            blockCaches[slot] = PrefixCache();
+        } else{
+            return this->blocksNum+1; // didnt find any idle or empty slot
+        }
+        
     }
     return slot;
 }

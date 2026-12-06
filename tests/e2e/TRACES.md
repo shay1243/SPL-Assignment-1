@@ -9,6 +9,10 @@ How to read these:
 - A block gets its key (all tokens from the start up to its last token) when it becomes full.
   When the request finishes, keyed blocks stay as **idle cached** blocks; the last, half-full block is deleted.
 - New block → lowest **empty** slot; if none → evict the lowest **idle** block (counts as an eviction).
+- A new block is allocated by the `act()` whose token needs it (the first token of a block), not when the
+  previous block becomes full (spec 4.4.5: `act` computes ONE token).
+- A request that finishes releases its blocks right away, inside the act phase (spec 4.1). So a request that
+  acts LATER in the same cycle can already use the freed (empty) slot (07 arrivalOrder).
 
 Assumptions (things the spec does not say 100% clearly; check the forum):
 - A generative request stops when its scripted output runs out, even if `max_output_tokens` is bigger (03, 08).
@@ -39,7 +43,7 @@ GPU0 has 1 slot, GPU1 has 2 slots (block_size 4).
 - R3 embedding "hello there" arrives c1, GPU1 is free again → c1, c2 → finished c2.
 
 ## 05_prefix_spec_example  (the example of spec section 4.2)
-- R1 "a b c", no output. c0 a (slot0), c1 b → block [a b] full, key "a b", new block slot1; c2 c → done.
+- R1 "a b c", no output. c0 a (slot0), c1 b → block [a b] full, key "a b"; c2 c → new block slot1 → done.
   [a b] stays idle cached, [c] is half-full → deleted. `finished 1 cycle=2 gpu=0: ` (empty output).
 - R2 "a b c" + "x y", arrives c3. Cached prefix: "a b" → h = 2 tokens, 1 block.
   Needs: new = ceil((3 - 2 + 2)·2 / 4) = 2 blocks, + 1 idle cached block = 3 ≤ 4 → admitted. **cache_hits = 1**.
@@ -52,20 +56,24 @@ GPU0 has 1 slot, GPU1 has 2 slots (block_size 4).
 - R1 "a b c" + "d": c0 a (slot0), c1 b → key "a b", new slot1; c2 c, c3 d → key "a b c d", finished c3.
   Slots: 0 = "a b" (idle), 1 = "a b c d" (idle), 2 = empty.
 - R2 "e f g" + "h", arrives c4 (no cached prefix): c4 e → slot2 (empty first!);
-  c5 f → key "e f", new block: no empty slot → evict slot0 "a b" (**eviction 1**);
-  c6 g, c7 h → key "e f g h", finished c7.
+  c5 f → key "e f"; c6 g → new block: no empty slot → evict slot0 "a b" (**eviction 1**);
+  c7 h → key "e f g h", finished c7.
 - R3 "a b c" + "d", arrives c8. Its chain starts with "a b", which was evicted → h = 0
   (the block "a b c d" alone is useless: the chain stops at the first missing block).
   c8 a → no empty slot → evict slot0 "e f g h" (**eviction 2**);
-  c9 b → key "a b", new block → evict lowest idle = slot1 "a b c d" (**eviction 3**);
-  c10 c, c11 d → finished c11. `cycles=12 cache_hits=0 evictions=3`.
+  c9 b → key "a b"; c10 c → new block → evict lowest idle = slot1 "a b c d" (**eviction 3**);
+  c11 d → finished c11. `cycles=12 cache_hits=0 evictions=3`.
 
 ## 07_policy_arrivalOrder / 07_policy_shortestJob  (GPU with 4 slots, all arrive at c0)
 Blocks: R1 = ceil(7/2) = 4, R2 = 2, R3 = 2.
 - **arrivalOrder** (R1, R2, R3): R1 takes all 4 slots; R2, R3 wait. R1 runs c0–c6 (7 tokens), finished c6,
   leaving 3 idle cached blocks + 1 empty slot. c7: R2 and R3 are admitted (2 + 2 ≤ 4).
-  c7: R2 → empty slot3, R3 → evict slot0 (1). c8: both blocks full → R2 evicts slot1 (2), R3 evicts slot2 (3).
-  c9: both finish (same cycle → printed in activation order: R2, R3).
+  c7: R2 p → empty slot3, R3 m → evict slot0 (1). c8: q, n → both blocks full (keys).
+  c9: R2 r → new block → evict slot1 (2) → R2 finishes and releases at once: [r] has no key → deleted,
+  slot1 is EMPTY again. Then R3 o → takes empty slot1 (no eviction) → finishes. `evictions=2`.
+  (Both finish in c9 → printed in activation order: R2, R3.)
+  Fixed 5/12: this test used to expect 3 (it assumed eager allocation). Checked with an independent
+  simulator of the spec: only eager allocation, or releasing after the whole act phase, gives 3.
 - **shortestJob** (R2, R3, R1): R2 and R3 run c0–c2 and finish c2. R1 is admitted c3, runs c3–c9.
   R1 evicts the two idle blocks "p q" and "m n" at c6 and c8 → `evictions=2`.
 
@@ -77,7 +85,7 @@ At c5 two requests arrive:
 - **arrivalOrder** (R2 first): R2 reserves 3 → only 1 slot left → R3 waits.
   R2: c5 x, c6 y, c7 w (script used up) → finished c7. c8: R3 admitted (cache_hits 2), c8 e, c9 f → finished c9.
 - **longestPrefix** (R3 first, h = 4 > 0): R3 admitted at c5 (cache_hits 2), then only 1 slot left → R2 waits.
-  R3: c5 e, c6 f → finished c6. c7: R2 admitted. c7 x (slot3), c8 y → full → evict slot0 "a b" (1), c9 w → finished c9.
+  R3: c5 e, c6 f → finished c6. c7: R2 admitted. c7 x (slot3), c8 y → full, c9 w → new block → evict slot0 "a b" (1) → finished c9.
 
 ## 09_multi_gpu_copy  (2 GPUs × 4 slots)
 - R1 "a b c d" + "z" → tie between the GPUs → GPU0. Leaves "a b", "a b c d" idle on GPU0.
@@ -87,7 +95,7 @@ At c5 two requests arrive:
   GPU0 has a longer cached prefix (4 tokens) → copy "a b" and "a b c d" to GPU1 (`copyMemoryFromOtherGPU`),
   then R3 acquires them → **cache_hits = 2**. Now it needs only 1 new block.
   c5 e, c6 f → `finished 3 cycle=6 gpu=1`.
-- R2 on GPU0: c5 p, c6 q, …; at c8 and c10 it needs new blocks and evicts "a b" and "a b c d" → `evictions=2`.
+- R2 on GPU0: c5 p, c6 q, …; at c9 and c11 it needs new blocks and evicts "a b" and "a b c d" → `evictions=2`.
   Finished c11.
 
 ## 10_config_example  (ConfigExample.json from the course; GPU0 = 8 slots, GPU1 = 16 slots, t = 2)
