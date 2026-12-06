@@ -143,7 +143,7 @@ public:
     virtual PrefixMatch findLongestPrefix(const GPU& gpu) const;
 
 private:
-    std::vector<int> calculatedVectors;   // the token vectors read back from the GPU
+    std::vector<int> sumVector;
 };
 
 #endif

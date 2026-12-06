@@ -17,7 +17,7 @@ Request::Request(int id, const Model& model, int admissionCycle, string prompt) 
 
 // Copy of `request` that refers to another model (the Server copy's model).
 Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
-                    currentToken(request.currentToken), reservedBlocks(0), model(model), 
+                    currentToken(request.currentToken), reservedBlocks(request.reservedBlocks), model(model), 
                     tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation), blockFinished(true){}
 
 // Called once, when the request finishes: give back every block and the unused reservation.
@@ -85,6 +85,13 @@ void GenerativeRequest::act(GPU& gpu) {
         blockFinished = false;
     }
 
+    if(!isDecoding && currentToken == tokens.size()) {
+        tokens.clear();
+        tokens = model.tokenizer(scriptedOutput);
+        currentToken = 0;
+        isDecoding = true;
+    }
+
     //sends all tokens up until current
     sentTokens.push_back(tokens[currentToken]);
     currentToken++;
@@ -98,12 +105,7 @@ void GenerativeRequest::act(GPU& gpu) {
         gpu.assignPrefixToBlock(activeLocation.slot, sentTokens, model.getModelId());
         blockFinished = true;
     }
-    if(!isDecoding && currentToken == tokens.size()) {
-        tokens.clear();
-        tokens = model.tokenizer(scriptedOutput);
-        currentToken = 0;
-        isDecoding = true;
-    }
+
 }
 
 // The scripted output, cut after maxOutputTokens words.
@@ -158,9 +160,9 @@ PrefixMatch GenerativeRequest::findLongestPrefix(const GPU& gpu) const {
 ------------------------ */
 
 EmbeddingRequest::EmbeddingRequest(int id, const Model& model, int admissionCycle, std::string prompt) : 
-Request(id, model, admissionCycle, prompt), calculatedVectors() {}
+Request(id, model, admissionCycle, prompt), sumVector(model.getEmbeddingSize(), 0) {}
 
-EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model), calculatedVectors() {}
+EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model) , sumVector(request.sumVector){}
 
 void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
@@ -177,40 +179,45 @@ void EmbeddingRequest::reserveMemory(GPU& gpu) {
 // One prompt token per call: write its vector into the workspace, then read it back
 // and store it in calculatedVectors (used by getOutput).
 // An embedding request passes only the CURRENT token (not the whole prefix).
-void EmbeddingRequest::act(GPU& gpu) {
-    if(blockFinished && !this->finished()) {
-        memoryBlocks.push_back(gpu.allocateBlock(*this));
-        activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
-        activeLocation.offset = 0;
-        blockFinished = false;
+void EmbeddingRequest::act(GPU& gpu) {  //needs rewrite
+    if(memoryBlocks.size() == 0) {
+        int neededBlocks = gpu.getBlocksForMemory(this->getMaxNeededMemory());
+        for (int i = 0; i < neededBlocks; i++)
+            memoryBlocks.push_back(gpu.allocateBlock(*this));
+        activeLocation.slot = memoryBlocks[0];
     }
-
     vector<string> sentTokens;
     sentTokens.push_back(tokens[currentToken]);
     currentToken++;
-
-    //need to find slot and offset
-    this->model.generateTokenEmbedding(sentTokens, gpu, activeLocation.slot, activeLocation.offset);
-    for (size_t i = 0; i < model.getEmbeddingSize(); i++)
-    {
-        calculatedVectors.push_back(gpu.readFromBlock(activeLocation.slot, activeLocation.offset + i));
+    if(memoryBlocks.size() > 1) {   //either has two full blocks or one split
+        //calculate new vector
+        this->model.generateTokenEmbedding(sentTokens, gpu, memoryBlocks[1], 0);
+        //save it to the running sum
+        for (size_t i = 0; i < model.getEmbeddingSize(); i++)
+            gpu.writeToBlock(memoryBlocks[0], i, (gpu.readFromBlock(memoryBlocks[0], i) + gpu.readFromBlock(memoryBlocks[1], i)));
     }
-    
-    this->activeLocation.offset += model.getEmbeddingSize();
-    if(activeLocation.offset >= gpu.getBlockSize())
-        blockFinished = true;
+    else {
+        //calculate new vector
+        this->model.generateTokenEmbedding(sentTokens, gpu, memoryBlocks[0], model.getEmbeddingSize());
+        //save it to the running sum
+        for (size_t i = 0; i < model.getEmbeddingSize(); i++)
+            gpu.writeToBlock(memoryBlocks[0], i, (gpu.readFromBlock(memoryBlocks[0], i) + gpu.readFromBlock(memoryBlocks[0], model.getEmbeddingSize() + i)));
+    }
+    //write to a local vector for output
+    for (size_t i = 0; i < model.getEmbeddingSize(); i++)
+        sumVector[i] = gpu.readFromBlock(memoryBlocks[0], i);
 }
 
 // The mean of the token vectors.
 string EmbeddingRequest::getOutput() const {
-    long sum(0);
-
-    for (size_t i = 0; i < calculatedVectors.size(); i++)
-    {
-        sum += calculatedVectors[i];
+    string output = "[";
+    for (size_t i = 0; i < sumVector.size(); i++) {
+        if(i > 0)
+            output += ", ";
+        output += (sumVector[i]/currentToken);
     }
-
-    return std::to_string(sum/static_cast<int>(calculatedVectors.size()));
+    output += "]";
+    return output;
 }
 
 Request* EmbeddingRequest::clone(const Model& model) const {
