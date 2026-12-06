@@ -12,7 +12,7 @@ std::vector<int> ArrivalOrderPolicy::choose(const std::vector<const Request*>& e
     std::vector<mergeValue> requestSorter;
 
     for (int i = 0; i < static_cast<int>(eligible.size()); i++) {
-        mergeValue curr = {eligible[i]->getAdmissionCycle(), i};
+        mergeValue curr = {eligible[i]->getAdmissionCycle(), i, eligible[i]->getId()};
         requestSorter.push_back(curr);
     }
     
@@ -37,7 +37,8 @@ std::vector<int> ShortestJobPolicy::choose(const std::vector<const Request*>& el
     std::vector<mergeValue> requestSorter;
 
     for (int i = 0; i < static_cast<int>(eligible.size()); i++) {
-        mergeValue curr = {static_cast<int>(gpus[0].getBlocksForMemory(eligible[i]->getMaxNeededMemory())), i};
+        mergeValue curr = {static_cast<int>(gpus[0].getBlocksForMemory(eligible[i]->getMaxNeededMemory())), i,
+            eligible[i]->getId()};
         requestSorter.push_back(curr);
     }
     
@@ -69,21 +70,18 @@ std::vector<int> LongestPrefixPolicy::choose(const std::vector<const Request*>& 
             if(prefix.matchedTokens > bestPrefix)
                 bestPrefix = prefix.matchedTokens;
         }
-        mergeValue curr = {static_cast<int>(bestPrefix), i};
+        mergeValue curr = {-(static_cast<int>(bestPrefix)), i, eligible[i]->getId()}; // changed best prefix to minus so use the mergesort normally
         requestSorter.push_back(curr);
     }
     
     mergeSort(requestSorter, 0, eligible.size() - 1);
 
     std::vector<int> order;
-    for (size_t i = 0; i < requestSorter.size(); i++)
+    for (size_t i = 0; i < requestSorter.size(); i++){
         order.push_back(requestSorter[i].index);
-    
-    std::vector<int> reversed;
-    for (size_t i = order.size() - 1; i >= 0; i++)
-        reversed.push_back(order[i]);
-    
-    return reversed;
+    }
+    // no need to reverse because bestPrefix was entered with a minus so the sort is good
+    return order;
 }
 
 LongestPrefixPolicy* LongestPrefixPolicy::clone() const {
@@ -110,7 +108,7 @@ void SchedulingPolicy::merge(std::vector<mergeValue>& arr, int left, int mid, in
     // Merge the temp vectors back 
     // into arr[left..right]
     while (i < n1 && j < n2) {
-        if (L[i].value <= R[j].value) {
+        if (L[i].value < R[j].value || (L[i].value == R[j].value && L[i].requestId < R[j].requestId)) {
             arr[k] = L[i];
             i++;
         }
