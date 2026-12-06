@@ -104,16 +104,29 @@ Server::Server(std::string configPath) : gpus(), models(), nonSubmittedRequests(
 Server::Server(const Server& other) : gpus(), models(), 
                 nonSubmittedRequests(), waitingRequests(), 
                 activeRequests(), policy(nullptr), cycle(other.cycle) {
-    for (size_t i = 0; i < other.gpus.size(); i++)
+
+    for (size_t i = 0; i < other.gpus.size(); i++){
         this->gpus.push_back(GPU(other.gpus[i]));
-    for (size_t i = 0; i < other.models.size(); i++)
+    }
+        
+    for (size_t i = 0; i < other.models.size(); i++){
         this->models.push_back(other.models[i]->clone());
-    for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++)
-        this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(other.nonSubmittedRequests[i]->getModel()));
-    for (size_t i = 0; i < other.waitingRequests.size(); i++)
-        this->waitingRequests.push_back(other.waitingRequests[i]->clone(other.waitingRequests[i]->getModel()));
-    for (size_t i = 0; i < other.activeRequests.size(); i++)
-        this->activeRequests.push_back({other.activeRequests[i].request->clone(other.activeRequests[i].request->getModel()), other.activeRequests[i].gpuSlot});
+    }
+
+    for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++){
+        Model& modelForClone = this->findModelInThisModels(other.nonSubmittedRequests[i]->getModel().getModelId());
+        this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(modelForClone));
+    }
+        
+    for (size_t i = 0; i < other.waitingRequests.size(); i++){
+        Model& modelForClone = this->findModelInThisModels(other.waitingRequests[i]->getModel().getModelId());
+        this->waitingRequests.push_back(other.waitingRequests[i]->clone(modelForClone));
+    }
+        
+    for (size_t i = 0; i < other.activeRequests.size(); i++){
+        Model& modelForClone = this->findModelInThisModels(other.activeRequests[i].request->getModel().getModelId());
+        this->activeRequests.push_back({other.activeRequests[i].request->clone(modelForClone), other.activeRequests[i].gpuSlot});
+    }
 
     this->policy = other.policy->clone();
 }
@@ -146,14 +159,20 @@ Server& Server::operator=(const Server& other) {
         for (size_t i = 0; i < other.models.size(); i++)
             this->models.push_back(other.models[i]->clone());
         this->nonSubmittedRequests.clear();
-        for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++)
-            this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(other.nonSubmittedRequests[i]->getModel()));
+        for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++){
+            Model& modelForClone = this->findModelInThisModels(other.nonSubmittedRequests[i]->getModel().getModelId());
+            this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(modelForClone));
+        }
         this->waitingRequests.clear();
-        for (size_t i = 0; i < other.waitingRequests.size(); i++)
-            this->waitingRequests.push_back(other.waitingRequests[i]->clone(other.waitingRequests[i]->getModel()));
+        for (size_t i = 0; i < other.waitingRequests.size(); i++){
+            Model& modelForClone = this->findModelInThisModels(other.waitingRequests[i]->getModel().getModelId());
+            this->waitingRequests.push_back(other.waitingRequests[i]->clone(modelForClone));
+        }
         this->activeRequests.clear();
-        for (size_t i = 0; i < other.activeRequests.size(); i++)
-            this->activeRequests.push_back({other.activeRequests[i].request->clone(other.activeRequests[i].request->getModel()), other.activeRequests[i].gpuSlot});
+        for (size_t i = 0; i < other.activeRequests.size(); i++){
+            Model& modelForClone = this->findModelInThisModels(other.activeRequests[i].request->getModel().getModelId());
+            this->activeRequests.push_back({other.activeRequests[i].request->clone(modelForClone), other.activeRequests[i].gpuSlot});
+        }
 
         this->policy = other.policy->clone();
         this->cycle = other.cycle;
@@ -231,7 +250,7 @@ bool Server::step() {
 
     for (size_t i = 0; i < waitingRequests.size(); i++)
     {
-        if(waitingRequests[i]->examine(*this)) {
+        if(waitingRequests[i]->examine(*this)) { // double dispatch: examine calls back Server::Administer
             waitingRequests.erase(waitingRequests.begin() + i);
             i--;
         }
@@ -342,6 +361,16 @@ void Server::clear() {
     for (size_t i = 0; i < activeRequests.size(); i++)
         delete activeRequests[i].request;
     delete policy;
+}
+
+Model& Server::findModelInThisModels(std::string modelId){
+    for (size_t i = 0; i < this->models.size(); i++)
+    {
+        if (models[i]->getModelId() == modelId){
+            return *models[i];
+        }
+    }
+    throw std::invalid_argument("no model matching id");
 }
 
 /*void Server::tryToSubmit(size_t slot) {

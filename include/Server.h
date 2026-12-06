@@ -69,6 +69,9 @@ private:
     bool checkIfFits(size_t slot);
     // Deletes everything the server owns (models, requests, policy). Used by ~Server and operator=.
     void clear();
+    // for cloning, find the Model in this models (otherwise the cloned requests point to the
+    // original's models, which become dangling when the original server is deleted)
+    Model& findModelInThisModels(std::string modelId);
 
     std::vector<GPU> gpus;                      // by value: copying the vector copies each GPU
     std::vector<Model*> models;                 // owned
