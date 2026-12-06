@@ -21,7 +21,7 @@ Request::Request(int id, const Model& model, int admissionCycle, string prompt) 
 // Copy of `request` that refers to another model (the Server copy's model).
 Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
                     currentToken(request.currentToken), reservedBlocks(request.reservedBlocks), model(model), 
-                    tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation), blockFinished(true),
+                    tokens(request.tokens), memoryBlocks(request.memoryBlocks), activeLocation(request.activeLocation), blockFinished(request.blockFinished),
                     cachedBlocksUsed(request.cachedBlocksUsed){}
 
 // Called once, when the request finishes: give back every block and the unused reservation.
@@ -55,7 +55,7 @@ GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCy
         }
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(), isDecoding(request.isDecoding), outputTokens(request.outputTokens) {}
+        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(request.sentTokens), isDecoding(request.isDecoding), outputTokens(request.outputTokens) {}
 
 // Double dispatch step 2: *this is a GenerativeRequest here, so the KVBlock overload is chosen.
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
