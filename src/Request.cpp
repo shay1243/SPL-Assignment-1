@@ -214,7 +214,7 @@ string EmbeddingRequest::getOutput() const {
     for (size_t i = 0; i < sumVector.size(); i++) {
         if(i > 0)
             output += ", ";
-        output += (sumVector[i]/currentToken);
+        output += (sumVector[i]/static_cast<int>(currentToken));
     }
     output += "]";
     return output;
