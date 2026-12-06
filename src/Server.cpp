@@ -101,9 +101,20 @@ Server::Server(std::string configPath) : gpus(), models(), nonSubmittedRequests(
 }
 
 // copy constructor (must be a DEEP copy, see spec 4.4.1)
-Server::Server(const Server& other) : gpus(other.gpus), models(other.models), 
-                nonSubmittedRequests(other.nonSubmittedRequests), waitingRequests(other.waitingRequests), 
-                activeRequests(other.activeRequests), policy(nullptr), cycle(other.cycle) {
+Server::Server(const Server& other) : gpus(), models(), 
+                nonSubmittedRequests(), waitingRequests(), 
+                activeRequests(), policy(nullptr), cycle(other.cycle) {
+    for (size_t i = 0; i < other.gpus.size(); i++)
+        this->gpus.push_back(GPU(other.gpus[i]));
+    for (size_t i = 0; i < other.models.size(); i++)
+        this->models.push_back(other.models[i]->clone());
+    for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++)
+        this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(other.nonSubmittedRequests[i]->getModel()));
+    for (size_t i = 0; i < other.waitingRequests.size(); i++)
+        this->waitingRequests.push_back(other.waitingRequests[i]->clone(other.waitingRequests[i]->getModel()));
+    for (size_t i = 0; i < other.activeRequests.size(); i++)
+        this->activeRequests.push_back({other.activeRequests[i].request->clone(other.activeRequests[i].request->getModel()), other.activeRequests[i].gpuSlot});
+
     this->policy = other.policy->clone();
 }
 
@@ -175,15 +186,20 @@ Server& Server::operator=(Server&& other) {
 // Runs cycles until nothing is left, then prints the summary line.
 void Server::serve() {
     while (step())
-    {
-        cycle++;
+    {}
+    //print summary
+    int cacheHits(0), evictions(0);
+    for (size_t i = 0; i < gpus.size(); i++){
+        cacheHits += gpus[i].getCacheHits();
+        evictions += gpus[i].getEvictions();
     }
-    //print summery
-    cout << "summery: cycles = " << this->cycle << "cache hits = " << "evictions = " << endl;
+    
+    cout << "summary: cycles=" << this->cycle << " cache_hits=" << cacheHits << " evictions=" << evictions << endl;
 }
 
 // One cycle: 1. arrivals (reject or wait)  2. admission in policy order  3. act + finish
 bool Server::step() {
+    bool activeCycle = (nonSubmittedRequests.size() + waitingRequests.size() + activeRequests.size()) > 0;
     // --- 1. arrivals: requests of this cycle are rejected or move to waiting ---
     for (size_t i = 0; i < nonSubmittedRequests.size(); i++)
     {
@@ -226,8 +242,8 @@ bool Server::step() {
     {
         activeRequests[i].request->act(gpus[activeRequests[i].gpuSlot]);
 
-        if(!activeRequests[i].request->finished()) {
-            cout << "finished " << activeRequests[i].request->getId() << " cycle " << cycle << " gpu = " << 
+        if(activeRequests[i].request->finished()) {
+            cout << "finished " << activeRequests[i].request->getId() << " cycle=" << cycle << " gpu=" << 
                 activeRequests[i].gpuSlot << ": " << activeRequests[i].request->getOutput() << endl;
             activeRequests[i].request->deallocateMemory(gpus[activeRequests[i].gpuSlot]);
             delete activeRequests[i].request;
@@ -235,8 +251,10 @@ bool Server::step() {
             i--;
         }
     }
+    if(activeCycle)
+        cycle++;
     
-    return (nonSubmittedRequests.size() + waitingRequests.size() + activeRequests.size()) > 0;
+    return activeCycle;
 }
 
 // Rejection check: compare the blocks the request holds at the end of its run
@@ -246,7 +264,7 @@ bool Server::checkIfFits(size_t slot) {
     bool fits = false;
     for (size_t i = 0; i < gpus.size() && !fits; i++)
     {
-        if(gpus[i].getBlockNum() >= requestSize)
+        if(gpus[i].getBlockNum() >= gpus[i].getBlocksForMemory(requestSize))
             fits = true;
     }
     return fits;
@@ -278,7 +296,7 @@ bool Server::Administer(GenerativeRequest* request) {
                     request->getNeededIdleBlocks(gpus[slot]) > request->getNeededIdleBlocks(gpus[i])) 
                 slot = i;
         }
-        else if((!foundLongerPrefix && request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[i])) ||
+        else if((!foundLongerPrefix && (!administered || request->getNeededMemory(gpus[slot]) > request->getNeededMemory(gpus[i]))) ||
                     (foundLongerPrefix && request->getNeededMemory(gpus[longestSlot]) > request->getNeededMemory(gpus[i]))){
             longestSlot = i;
             foundLongerPrefix = true;
