@@ -78,16 +78,16 @@ void GenerativeRequest::reserveMemory(GPU& gpu) {
 //   3. move the offset; if the block is full: give it its prefix key and open a new block
 //   4. when the prompt is done, switch to decoding: `tokens` becomes the output tokens
 void GenerativeRequest::act(GPU& gpu) {
-    //sends all tokens up until current
-    sentTokens.push_back(tokens[currentToken]);
-    currentToken++;
-
     if(blockFinished && !this->finished()) {
         memoryBlocks.push_back(gpu.allocateBlock(*this));
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
         blockFinished = false;
     }
+
+    //sends all tokens up until current
+    sentTokens.push_back(tokens[currentToken]);
+    currentToken++;
 
     //need to find slot and offset
     this->model.generateTokenEmbedding(this->sentTokens, gpu, activeLocation.slot, activeLocation.offset);
@@ -178,16 +178,16 @@ void EmbeddingRequest::reserveMemory(GPU& gpu) {
 // and store it in calculatedVectors (used by getOutput).
 // An embedding request passes only the CURRENT token (not the whole prefix).
 void EmbeddingRequest::act(GPU& gpu) {
-    vector<string> sentTokens;
-    sentTokens.push_back(tokens[currentToken]);
-    currentToken++;
-
     if(blockFinished && !this->finished()) {
         memoryBlocks.push_back(gpu.allocateBlock(*this));
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
         blockFinished = false;
     }
+
+    vector<string> sentTokens;
+    sentTokens.push_back(tokens[currentToken]);
+    currentToken++;
 
     //need to find slot and offset
     this->model.generateTokenEmbedding(sentTokens, gpu, activeLocation.slot, activeLocation.offset);
