@@ -1,0 +1,76 @@
+{
+  "scheduling_policy": "longestPrefix",
+  "block_size": 4,
+  "gpus": [
+    {
+      "memory_bytes": 16
+    },
+    {
+      "memory_bytes": 16
+    }
+  ],
+  "models": [
+    {
+      "id": "g",
+      "embedding_size": 2
+    },
+    {
+      "id": "e",
+      "embedding_size": 4
+    }
+  ],
+  "requests": [
+    {
+      "id": 1,
+      "type": "generative",
+      "model": "g",
+      "cycle": 0,
+      "prompt": "a b c",
+      "scripted_output": "x y",
+      "max_output_tokens": 2
+    },
+    {
+      "id": 2,
+      "type": "generative",
+      "model": "g",
+      "cycle": 1,
+      "prompt": "a b d",
+      "scripted_output": "w",
+      "max_output_tokens": 1
+    },
+    {
+      "id": 3,
+      "type": "text_embedder",
+      "model": "e",
+      "cycle": 1,
+      "prompt": "hello big world"
+    },
+    {
+      "id": 4,
+      "type": "generative",
+      "model": "g",
+      "cycle": 2,
+      "prompt": "p q r s t",
+      "scripted_output": "u v",
+      "max_output_tokens": 2
+    },
+    {
+      "id": 5,
+      "type": "generative",
+      "model": "g",
+      "cycle": 6,
+      "prompt": "a b c x y z",
+      "scripted_output": "k",
+      "max_output_tokens": 1
+    },
+    {
+      "id": 6,
+      "type": "generative",
+      "model": "g",
+      "cycle": 9,
+      "prompt": "late",
+      "scripted_output": "",
+      "max_output_tokens": 0
+    }
+  ]
+}

@@ -197,8 +197,85 @@ TEST(genCloneMidRun, "a clone made MID-RUN continues the same (uses GPU copy)") 
     STEP("deallocate the clone on the copied GPU");
     c->deallocateMemory(g2);
     CHECK_EQ(g2.availableSlots(), 8u);
+    // availableSlots alone is not enough: two unsigned wrap-arounds can cancel out.
+    // So also check that the clone released EVERY block (the GPU copy restored their refCounts)
+    // and that it gave its blocks the right keys (it needs the tokens the original had seen).
+    for (std::size_t s = 0; s < 8; ++s) CHECK(!g2.isBlockActive(s));
+    CHECK_EQ(g2.findLongestCachedPrefix("m", 2, Words{"a", "b", "c", "x", "y"}).matchedTokens, 4u);
     r.deallocateMemory(g);
     delete c;
+}
+
+TEST(genCloneMidRunCached, "a clone made MID-RUN after a cache hit releases everything on the copied GPU") {
+    Model m("m", 2);
+    GPU g(8, 4);
+    GenerativeRequest r1(1, m, 0, "a b c d", "", 0);
+    r1.reserveMemory(g);
+    runToEnd(r1, g);
+    r1.deallocateMemory(g);                      // cached: [a b], [a b c d]
+    GenerativeRequest r(2, m, 1, "a b c d e", "f", 1);
+    r.reserveMemory(g);                          // acquires the 2 cached blocks, reserves 1
+    r.act(g);                                    // "e" -> new block
+    STEP("copy the GPU and clone the request");
+    GPU g2(g);
+    Request* c = r.clone(m);
+    CHECK_EQ(runToEnd(*c, g2), 1);               // only "f" is left
+    CHECK_EQ(c->getOutput(), "f");
+    CHECK_EQ(c->getNeedToUnreserve(), 0u);
+    STEP("deallocate the clone on the copied GPU");
+    c->deallocateMemory(g2);
+    for (std::size_t s = 0; s < 8; ++s) CHECK(!g2.isBlockActive(s));
+    CHECK_EQ(g2.availableSlots(), 8u);
+    runToEnd(r, g);
+    r.deallocateMemory(g);
+    CHECK_EQ(g.availableSlots(), 8u);
+    delete c;
+}
+
+TEST(genFullyCached, "the WHOLE prompt is cached: the first act is already an output token") {
+    Model m("m", 2);
+    GPU g(8, 4);
+    GenerativeRequest r1(1, m, 0, "a b c d", "", 0);
+    r1.reserveMemory(g);
+    runToEnd(r1, g);
+    r1.deallocateMemory(g);                      // cached: [a b], [a b c d]
+    GenerativeRequest r2(2, m, 1, "a b c d", "x y", 2);
+    CHECK_EQ(r2.getNeededMemory(g), 4u);         // (4 + 2 - 4) * 2
+    STEP("r2.reserveMemory");
+    r2.reserveMemory(g);
+    CHECK_EQ(g.availableSlots(), 5u);            // 8 - 2 cached now active - 1 reserved
+    CHECK_EQ(runToEnd(r2, g), 2);                // "x" and "y"
+    CHECK_EQ(r2.getOutput(), "x y");
+    CHECK_EQ(r2.getNeedToUnreserve(), 0u);
+    STEP("r2.deallocateMemory");
+    r2.deallocateMemory(g);
+    CHECK_EQ(g.availableSlots(), 8u);
+    CHECK_EQ(g.findLongestCachedPrefix("m", 2, Words{"a", "b", "c", "d", "x", "y"}).matchedTokens, 6u);
+}
+
+TEST(genEmptyScript, "empty script with max 3: stops after the prompt, output \"\"") {
+    Model m("m", 2);
+    GPU g(8, 4);
+    GenerativeRequest r(1, m, 0, "hello", "", 3);
+    r.reserveMemory(g);
+    CHECK_EQ(runToEnd(r, g), 1);
+    CHECK_EQ(r.getOutput(), "");
+    CHECK_EQ(r.getNeedToUnreserve(), 1u);        // reserved 2 (4 tokens), used 1
+    r.deallocateMemory(g);
+    CHECK_EQ(g.availableSlots(), 8u);
+}
+
+TEST(genEmptyPrompt, "a prompt with no tokens (\"!!!\"): every act is an output token") {
+    Model m("m", 2);
+    GPU g(8, 4);
+    GenerativeRequest r(1, m, 0, "!!!", "Hi there", 2);
+    CHECK(r.getCacheableTokens().empty());
+    CHECK_EQ(r.getMaxNeededMemory(), 4u);        // (0 + 2) * 2
+    r.reserveMemory(g);
+    CHECK_EQ(runToEnd(r, g), 2);
+    CHECK_EQ(r.getOutput(), "Hi there");
+    r.deallocateMemory(g);
+    CHECK_EQ(g.availableSlots(), 8u);
 }
 
 // =================== EmbeddingRequest ===================
