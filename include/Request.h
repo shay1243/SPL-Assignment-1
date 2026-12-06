@@ -117,7 +117,7 @@ public:
     virtual bool examine(Server& server);
     // Our additions: number of cached prefix blocks that are idle on this GPU
     // (acquiring them takes a slot), and the cached prefix itself.
-    size_t getNeededIdleBlocks(const GPU& gpu) const;
+    std::size_t getNeededIdleBlocks(const GPU& gpu) const;
     virtual PrefixMatch findLongestPrefix(const GPU& gpu) const;
 };
 
@@ -143,7 +143,7 @@ public:
     virtual PrefixMatch findLongestPrefix(const GPU& gpu) const;
 
 private:
-    std::vector<int> calculatedVectors;   // the token vectors read back from the GPU
+    std::vector<int> sumVector;
 };
 
 #endif
