@@ -499,7 +499,7 @@ std::string computeExpectedEmbeddingOutput(Model &model, const std::vector<std::
     GenerativeRequest refReq(0, model, 0, "seed", "", 0);
     refGpu.reserve(1, refReq);
     std::size_t slot = refGpu.allocateBlock(refReq);
-    refGpu.acquire(slot);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
 
     std::vector<int> sums(embSize, 0);
     for (const std::string &tok : tokens)
@@ -666,8 +666,7 @@ void testModel()
     gpu.reserve(2, req);
     std::size_t s0 = gpu.allocateBlock(req);
     std::size_t s1 = gpu.allocateBlock(req);
-    gpu.acquire(s0);
-    gpu.acquire(s1);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
 
     std::vector<std::string> seq = {"the"};
     m.generateTokenEmbedding(seq, gpu, s0, 0);
@@ -713,13 +712,13 @@ void testGPU()
     SUBTEST("GPU block allocation & prefix caching");
     std::size_t s0 = gpu.allocateBlock(r1);
     ASSERT_EQ(s0, static_cast<std::size_t>(0));
-    gpu.acquire(s0);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
     gpu.writeToBlock(s0, 0, 111);
     gpu.assignPrefixToBlock(s0, {"a", "b"}, "llama");
 
     std::size_t s1 = gpu.allocateBlock(r1);
     ASSERT_EQ(s1, static_cast<std::size_t>(1));
-    gpu.acquire(s1);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
     gpu.writeToBlock(s1, 0, 222);
     gpu.assignPrefixToBlock(s1, {"a", "b", "c", "d"}, "llama");
 
@@ -743,7 +742,7 @@ void testGPU()
     gpu.reserve(1, r2);
     std::size_t s2 = gpu.allocateBlock(r2);
     ASSERT_EQ(s2, static_cast<std::size_t>(2));
-    gpu.acquire(s2);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
     gpu.assignPrefixToBlock(s2, {"a", "b"}, "llama"); // duplicate!
     gpu.release(s2);                                  // no prefix key => deleted immediately
     ASSERT_EQ(gpu.availableSlots(), static_cast<std::size_t>(1));
@@ -772,10 +771,10 @@ void testGPU()
     gpu.reserve(2, e1);
     std::size_t es0 = gpu.allocateBlock(e1);
     ASSERT_EQ(es0, static_cast<std::size_t>(2)); // empty slot first!
-    gpu.acquire(es0);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
     std::size_t es1 = gpu.allocateBlock(e1);
     ASSERT_EQ(es1, static_cast<std::size_t>(0)); // lowest idle slot evicted!
-    gpu.acquire(es1);
+    // (no acquire here: allocateBlock already acquired the block, spec 4.4.3)
 
     PrefixMatch pmBroken = gpu.findLongestCachedPrefix("llama", 2, {"a", "b", "c", "d"});
     ASSERT_EQ(pmBroken.matchedTokens, static_cast<std::size_t>(0));

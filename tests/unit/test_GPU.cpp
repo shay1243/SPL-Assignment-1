@@ -159,6 +159,7 @@ TEST(evictLowestIdle, "no empty slot: evict the LOWEST idle block, forget its ke
     STEP("allocate in a full GPU");
     std::size_t s = newBlock(g, GEN);
     CHECK_EQ(s, 0u);
+    CHECK_EQ(g.getEvictions(), 1u);
     CHECK_EQ(g.readFromBlock(s, 0), 0);     // a NEW block, not the old data
     CHECK_EQ(g.findLongestCachedPrefix("m", 2, Words{"a", "b"}).matchedTokens, 0u);
     CHECK_EQ(g.findLongestCachedPrefix("m", 2, Words{"c", "d"}).matchedTokens, 2u);
@@ -297,6 +298,42 @@ TEST(copyEvicts, "copy into a GPU full of idle blocks evicts them") {
     dst.copyMemoryFromOtherGPU(src, ids(0, 1));
     CHECK_EQ(dst.findLongestCachedPrefix("m", 2, Words{"a", "b", "c", "d"}).matchedTokens, 4u);
     CHECK_EQ(dst.findLongestCachedPrefix("m", 2, Words{"x", "y"}).matchedTokens, 0u);
+    CHECK_EQ(dst.getEvictions(), 2u);       // a copy that evicts counts as an eviction
+}
+
+TEST(copyKeepsChain, "copy never evicts a block of the chain it is copying (even the lowest idle one)") {
+    GPU src(2, 4);
+    cachedBlock(src, Words{"a", "b"});
+    cachedBlock(src, Words{"a", "b", "c", "d"});
+    GPU dst(2, 4);
+    cachedBlock(dst, Words{"a", "b"});      // slot 0: idle, part of the chain -> must stay
+    cachedBlock(dst, Words{"x", "y"});      // slot 1: idle, not in the chain -> evicted
+    dst.copyMemoryFromOtherGPU(src, ids(0, 1));
+    PrefixMatch p = dst.findLongestCachedPrefix("m", 2, Words{"a", "b", "c", "d"});
+    CHECK_EQ(p.matchedTokens, 4u);
+    CHECK_EQ(p.blockIds, ids(0, 1));
+    CHECK_EQ(dst.getEvictions(), 1u);
+    CHECK_EQ(dst.availableSlots(), 2u);     // both copies are idle
+}
+
+TEST(counters, "cache hits / evictions: start at 0, addCacheHits adds, a GPU copy keeps them") {
+    GPU g(1, 4);
+    CHECK_EQ(g.getCacheHits(), 0u);
+    CHECK_EQ(g.getEvictions(), 0u);
+    g.addCacheHits(2);
+    cachedBlock(g, Words{"a", "b"});
+    newBlock(g, GEN);                       // evicts "a b"
+    CHECK_EQ(g.getCacheHits(), 2u);
+    CHECK_EQ(g.getEvictions(), 1u);
+    STEP("GPU c(g)");                       // a server copy must print the same summary line
+    GPU c(g);
+    CHECK_EQ(c.getCacheHits(), 2u);
+    CHECK_EQ(c.getEvictions(), 1u);
+    STEP("GPU d(2, 4); d = g");
+    GPU d(2, 4);
+    d = g;
+    CHECK_EQ(d.getCacheHits(), 2u);
+    CHECK_EQ(d.getEvictions(), 1u);
 }
 
 TEST(copyKeepsActive, "copy never evicts an active block") {

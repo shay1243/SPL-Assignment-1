@@ -35,6 +35,7 @@ struct Address {
 };
 
 class Request{
+
 protected:
     int id;                  // "id" from the config file
     int admissionCycle;      // "cycle": the cycle in which the request arrives
@@ -45,6 +46,14 @@ protected:
     std::vector<std::size_t> memoryBlocks;   // slots of the blocks this request holds, in order
     Address activeLocation;  // where the next vector is written
     bool blockFinished;
+
+private:
+    std::size_t cachedBlocksUsed;  // how many of memoryBlocks came from the cache (never reserved)
+
+protected:
+    // Subclasses can't touch the private field, so they use these.
+    std::size_t getCachedBlocksUsed() const;
+    void setCachedBlocksUsed(std::size_t n);
 
 public:
     // Saves the fields and splits the prompt into tokens.
@@ -77,7 +86,7 @@ public:
     // The text printed after "finished <id> cycle=<c> gpu=<g>: ".
     virtual std::string getOutput() const = 0;
     // Blocks reserved but not used (given back to the GPU on finish).
-    virtual std::size_t getNeedToUnreserve() const {return reservedBlocks - memoryBlocks.size();};
+    virtual std::size_t getNeedToUnreserve() const;
     int getId() const {return this->id;};
     const Model& getModel() const {return this->model;};
     int getAdmissionCycle() const {return this->admissionCycle;};
@@ -96,6 +105,7 @@ private:
     std::string scriptedOutput;      // the output the "model" will produce
     std::vector<std::string> sentTokens;   // all tokens processed so far (prompt, then output)
     bool isDecoding;                 // false = still reading the prompt, true = producing output
+    std::vector<std::string> outputTokens; // scriptedOutput split into tokens (computed once)
 
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
@@ -144,6 +154,7 @@ public:
 
 private:
     std::vector<int> sumVector;
+
 };
 
 #endif

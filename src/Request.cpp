@@ -7,24 +7,40 @@
 #include "GPU.h"
 #include "Server.h"   // needed for server.Administer(...) in examine()
 
+#include <algorithm> // for std::min in finished
+
 using namespace std;
 
 // `model` must be set in the initializer list: a reference must be bound when it is created.
 Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), admissionCycle(admissionCycle), 
-                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() , activeLocation(0,0), blockFinished(true) {
+                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() , activeLocation(0,0),
+                    blockFinished(true), cachedBlocksUsed(0) {
     this->tokens = model.tokenizer(prompt);
 }
 
 // Copy of `request` that refers to another model (the Server copy's model).
 Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
                     currentToken(request.currentToken), reservedBlocks(request.reservedBlocks), model(model), 
-                    tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation), blockFinished(true){}
+                    tokens(request.tokens), memoryBlocks(), activeLocation(request.activeLocation), blockFinished(true),
+                    cachedBlocksUsed(request.cachedBlocksUsed){}
 
 // Called once, when the request finishes: give back every block and the unused reservation.
 void Request::deallocateMemory(GPU &gpu) {
     for (size_t i = 0; i < memoryBlocks.size(); i++)
         gpu.release(memoryBlocks[i]);
     gpu.unreserve(this->getNeedToUnreserve(), *this);
+}
+
+std::size_t Request::getNeedToUnreserve() const {
+    return reservedBlocks - (memoryBlocks.size() - getCachedBlocksUsed());
+}
+
+std::size_t Request::getCachedBlocksUsed() const {
+    return this->cachedBlocksUsed;
+}
+
+void Request::setCachedBlocksUsed(std::size_t n) {
+    this->cachedBlocksUsed = n;
 }
 
 
@@ -34,10 +50,12 @@ void Request::deallocateMemory(GPU &gpu) {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false) {}
+        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false), outputTokens() {
+            outputTokens = model.tokenizer(scriptedOutput);
+        }
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(), isDecoding(request.isDecoding) {}
+        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(), isDecoding(request.isDecoding), outputTokens(request.outputTokens) {}
 
 // Double dispatch step 2: *this is a GenerativeRequest here, so the KVBlock overload is chosen.
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
@@ -55,11 +73,14 @@ std::size_t GenerativeRequest::getNeededMemory(const GPU& gpu) const {
 // then reserve the blocks still needed for the rest of the sequence.
 void GenerativeRequest::reserveMemory(GPU& gpu) {
     PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    setCachedBlocksUsed(cache.blockIds.size()); // added to calculate how many blocks to unreserve
     gpu.addCacheHits(cache.matchedTokens/(gpu.getBlockSize()/model.getEmbeddingSize()));
 
     for (size_t i = 0; i < cache.matchedTokens; i++)
         sentTokens.push_back(tokens[i]);
     currentToken = cache.matchedTokens;
+    if(currentToken == tokens.size())
+        isDecoding = true;
     for (size_t i = 0; i < cache.blockIds.size(); i++)
     {
         memoryBlocks.push_back(cache.blockIds[i]);
@@ -76,24 +97,24 @@ void GenerativeRequest::reserveMemory(GPU& gpu) {
 //   2. write its KV vector at activeLocation (generateTokenEmbedding gets the WHOLE sequence,
 //      so a token's vector depends on all the tokens before it)
 //   3. move the offset; if the block is full: give it its prefix key and open a new block
-//   4. when the prompt is done, switch to decoding: `tokens` becomes the output tokens
+//   4. when the prompt is done, switch to decoding: the next tokens come from outputTokens
 void GenerativeRequest::act(GPU& gpu) {
-    if(blockFinished && !this->finished()) {
+    // Whole prompt was cached and the answer is empty: nothing to compute.
+    // (Without this, outputTokens[0] is read from an empty vector.)
+    if(this->finished())
+        return;
+    if(blockFinished) {
         memoryBlocks.push_back(gpu.allocateBlock(*this));
         activeLocation.slot = memoryBlocks[memoryBlocks.size() - 1];
         activeLocation.offset = 0;
         blockFinished = false;
     }
 
-    if(!isDecoding && currentToken == tokens.size()) {
-        tokens.clear();
-        tokens = model.tokenizer(scriptedOutput);
-        currentToken = 0;
-        isDecoding = true;
-    }
-
     //sends all tokens up until current
-    sentTokens.push_back(tokens[currentToken]);
+    if(!isDecoding)
+        sentTokens.push_back(tokens[currentToken]);
+    else
+        sentTokens.push_back(outputTokens[currentToken - tokens.size()]);
     currentToken++;
 
     //need to find slot and offset
@@ -105,21 +126,20 @@ void GenerativeRequest::act(GPU& gpu) {
         gpu.assignPrefixToBlock(activeLocation.slot, sentTokens, model.getModelId());
         blockFinished = true;
     }
+    if(!isDecoding && currentToken == tokens.size()) 
+        isDecoding = true;
 
 }
 
 // The scripted output, cut after maxOutputTokens words.
 string GenerativeRequest::getOutput() const {
-    size_t prevSpace = 0;
-    if(maxOutputTokens < model.tokenizer(scriptedOutput).size()) {
-        for (size_t i = 0; i < maxOutputTokens; i++)
-        {
-            prevSpace = scriptedOutput.find(' ', prevSpace + 1);
-        }
-        return scriptedOutput.substr(0, prevSpace);
+    string output = "";
+    for (size_t i = 0; i < min(outputTokens.size(), maxOutputTokens); i++) {
+        if(i > 0)
+            output += " ";
+        output += outputTokens[i];
     }
-    else
-        return scriptedOutput;
+    return output;
 }
 
 // new GenerativeRequest of the same type; the caller (Server) owns it.
@@ -128,7 +148,9 @@ Request* GenerativeRequest::clone(const Model& model) const {
 }
 
 bool GenerativeRequest::finished() const {
-    return (isDecoding && (currentToken == maxOutputTokens || currentToken == tokens.size()));
+    // currentToken counts prompt tokens + output tokens (it is never reset).
+    // An empty answer is covered too: act() sets isDecoding right after the last prompt token.
+    return (isDecoding && (currentToken >= tokens.size() + min(maxOutputTokens, outputTokens.size())));
 }
 
 // Double dispatch with the Server: `this` is a GenerativeRequest*, so the right Administer runs.
@@ -174,18 +196,17 @@ void EmbeddingRequest::reserveMemory(GPU& gpu) {
     size_t neededBlocks = gpu.getBlocksForMemory(this->getMaxNeededMemory());
     gpu.reserve(neededBlocks, *this);
     reservedBlocks = neededBlocks;
+    for (size_t i = 0; i < neededBlocks; i++)
+        memoryBlocks.push_back(gpu.allocateBlock(*this));
+    activeLocation.slot = memoryBlocks[0];
+    
 }
 
 // One prompt token per call: write its vector into the workspace, then read it back
 // and store it in calculatedVectors (used by getOutput).
 // An embedding request passes only the CURRENT token (not the whole prefix).
 void EmbeddingRequest::act(GPU& gpu) {  //needs rewrite
-    if(memoryBlocks.size() == 0) {
-        int neededBlocks = gpu.getBlocksForMemory(this->getMaxNeededMemory());
-        for (int i = 0; i < neededBlocks; i++)
-            memoryBlocks.push_back(gpu.allocateBlock(*this));
-        activeLocation.slot = memoryBlocks[0];
-    }
+    
     vector<string> sentTokens;
     sentTokens.push_back(tokens[currentToken]);
     currentToken++;
@@ -214,7 +235,7 @@ string EmbeddingRequest::getOutput() const {
     for (size_t i = 0; i < sumVector.size(); i++) {
         if(i > 0)
             output += ", ";
-        output += (sumVector[i]/static_cast<int>(currentToken));
+        output += to_string(sumVector[i]/static_cast<int>(currentToken));
     }
     output += "]";
     return output;

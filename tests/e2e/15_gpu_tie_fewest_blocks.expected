@@ -1,0 +1,4 @@
+finished 1 cycle=1 gpu=0: 
+finished 3 cycle=3 gpu=1: z
+finished 2 cycle=6 gpu=1: g
+summary: cycles=7 cache_hits=2 evictions=0

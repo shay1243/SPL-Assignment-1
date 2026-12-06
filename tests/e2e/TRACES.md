@@ -18,6 +18,9 @@ Assumptions (things the spec does not say 100% clearly; check the forum):
 - A generative request stops when its scripted output runs out, even if `max_output_tokens` is bigger (03, 08).
 - The output is the *tokenized* scripted output (punctuation removed), joined by single spaces (12).
 - An empty output prints `finished <id> cycle=<c> gpu=<g>: ` (with the space after `:`) (05).
+- A prompt with no tokens ("" or only punctuation) is legal for a generative request (22); for an embedding
+  request it is treated as illegal input (the mean would divide by 0), so it is not tested.
+- A request with no work at all (whole prompt cached + max 0) is not tested: the spec does not say when it finishes.
 - Embedding output is `[v1, v2, ...]` (this format is in the spec PDF). The numbers come from
   `tests/tools/embed_ref` (a copy of the supplied hash function), not from our code.
 
@@ -117,3 +120,108 @@ R1 and R2 are identical ("a b c" + "x") and run at the same time.
 ## 12_tokenizer_punctuation
 "Hello, world!" → [Hello, world]. "Hi... there, friend!" → [Hi, there, friend], cut to 2 → "Hi there".
 c0 Hello, c1 world, c2 Hi, c3 there → finished c3.
+
+---
+
+# Tests 13–26 (added 6/12)
+
+All expected outputs (01–26) were also checked with an independent Python simulator of the spec
+(written from the spec text only, not from our code): 26/26 match.
+Unless written otherwise: block_size 4, model `g` with embedding 2 → t = 2 tokens per block.
+
+## 13_skip_big_request  (spec 4.1: "continues examining later requests")
+GPU 4 slots. R1 "a b" + "c d" (2 blocks) runs from c0 → c1: 4 − 1 active − 1 reserved = 2 available.
+c1: R2 "p q r s t" + 1 (3 blocks) does NOT fit → skipped. R3 "x y" + 1 (2 blocks) is examined next and fits.
+R1 and R3 both finish at c3 (R1 first: activated first). c4: R2 is admitted, runs c4–c9, and evicts
+"a b" (c6) and "x y" (c8) → `evictions=2`.
+
+## 14_gpu_most_cached  (admission rule 1 beats "lower index")
+2 GPUs × 4 slots. c0: R1 (3 blocks) → GPU0. R2 "a b c d" (2 blocks): GPU0 has 1 left → GPU1.
+R2 leaves "a b", "a b c d" idle on GPU1. c6: R3 "a b c d e" + "f": fits BOTH GPUs
+(GPU0: 3 new blocks ≤ 4; GPU1: 1 new + 2 idle = 3 ≤ 4). GPU1 has 2 cached blocks, GPU0 has 0 → **gpu=1**, cache_hits 2.
+(Wrong code that takes the lowest index prints gpu=0 and cache_hits=0.)
+
+## 15_gpu_tie_fewest_blocks  (admission rule 2: same cached blocks → fewest blocks needed)
+GPU0 3 slots, GPU1 6 slots. c0: R1 "a b" (max 0) → GPU0 (tie → lower index); leaves "a b" idle on GPU0.
+c2: R2 "a b c d e f" + 1 (4 blocks): GPU0: 3 new + 1 idle = 4 > 3 → no. GPU1 fits → GPU1.
+GPU0 has a longer prefix (1 block) → copy "a b" to GPU1, R2 acquires it (cache hit 1).
+c3: R3 "a b" + "z": both GPUs have 1 cached block. GPU0: 1 new + 1 IDLE block = 2.
+GPU1: 1 new + 0 (R2 holds "a b" → shared, costs nothing) = 1 → **gpu=1** (cache hit 2).
+R3: c3 z → finished c3. R2: c2–c6 → finished c6.
+
+## 16_copy_skips_existing  (copyMemoryFromOtherGPU: "a block whose key this GPU already has is not copied")
+2 GPUs × 3 slots. c0: R1 "a b c d" → GPU0 (cached "a b", "a b c d"). R2 "a b x" (2 blocks): GPU0 has 1 left → GPU1
+(cached "a b"; its half block [x] is deleted).
+c4: R3 "p q" → GPU0 (tie → lower index) → GPU0 has 2 available. R4 "a b c d e" + "f": GPU0 needs 1 + 2 idle = 3 > 2.
+GPU1 (1 cached block): 2 new + 1 idle = 3 ≤ 3 → GPU1. GPU0 has the longer prefix → copy. "a b" is already on GPU1 →
+only "a b c d" is copied (slot 1). R4: cache_hits 2, 1 new block (slot 2). **No eviction.**
+(If "a b" were copied again, the copy would fill slot 1 and R4's new block would evict it → evictions=1.)
+
+## 17_copy_evicts  (a copy evicts an idle block, but never a block of the chain)
+2 GPUs × 3 slots. R1 "a b c d" → GPU0. R2 "a b x y z w" (3 blocks) → GPU1: all 3 slots idle cached
+(slot0 "a b", slot1 "a b x y", slot2 "a b x y z w").
+c6: R3 "p q" → GPU0. R4 "a b c d e" + "f" → GPU1 (like test 16). Copy "a b c d": GPU1 has no empty slot.
+The lowest idle block is slot0 "a b" — but it is part of the chain → skip it → evict slot1 (**eviction 1**).
+R4 acquires "a b" + the copy (cache_hits 2). c6 e → new block → evict slot2 (**eviction 2**). c7 f → finished.
+
+## 18_fully_cached_prompt  (the whole prompt is cached; the first act is an OUTPUT token)
+R1 "a b c d" (max 0) caches "a b", "a b c d". c4: R2 "a b c d" + "x y": h = 4 = n → cache_hits 2.
+It needs ceil((4 − 4 + 2)·2 / 4) = 1 new block. c4 x (new block), c5 y → finished c5.
+
+## 19_embedding_workspace_at_admission  (spec 4.4.5: reserveMemory "reserves AND allocates its workspace")
+GPU 3 slots; model `e` with embedding 2 → workspace = 1 block. R1 "a b c d" → slot0 "a b", slot1 "a b c d", slot2 empty.
+c4: R2 "x" and R3 "y" (1 token each) are admitted. At admission R2 allocates slot2, R3 evicts slot0 "a b"
+(**eviction 1**). Both finish at c4.
+c5: R4 "a b c d" + "z": "a b" is gone → the chain is broken → h = 0, cache_hits 0. c5 a → slot0, c6 b,
+c7 c → slot2, c8 d → key "a b c d" already in slot1 → DUPLICATE (no key). c9 z → evict slot1 (**eviction 2**).
+(If the workspace were allocated in the first act(), R2 would finish and free slot2 before R3 allocates →
+no eviction, R4 gets cache_hits 2 and finishes at c5.)
+
+## 20_output_key_duplicate  (an OUTPUT block whose key is already cached → no key → deleted)
+GPU 3 slots. R1 "a b c d" → slot0 "a b", slot1 "a b c d". c4: R2 "a b" + "c d": shares "a b" (cache_hits 1),
+writes c, d into slot2 → key "a b c d" already exists (slot1) → slot2 gets no key → deleted when R2 finishes (c5).
+c6: R3 "e f" → slot2 is EMPTY → no eviction. `evictions=0`.
+
+## 21_idle_cached_blocks_cost_slots  (spec 4.1: idle blocks of the cached prefix count in the fit check)
+GPU 4 slots. R1 "a b c d" → "a b", "a b c d" idle. c4: R2 "p q" + "r s" (2 blocks) admitted → 2 available.
+R3 "a b c d e" + "f": 1 new block + 2 idle cached = 3 > 2 → must WAIT. R2 runs c4–c7.
+c8: R3 admitted (cache_hits 2). c8 e → no empty slot; slots 0, 1 are held by R3 → evict slot2 "p q" (**eviction 1**).
+c9 f → finished. (Code that forgets the idle blocks admits R3 at c4 → wrong output.)
+
+## 22_empty_prompt_generative  (a prompt with no tokens: every token is an output token)
+R1 "!!!" → no prompt tokens, output "Hi there" (max 2): c0 Hi, c1 there → finished c1.
+R2 "" + "x": c0 x → finished c0 (printed first).
+
+## 23_two_models_same_prompt  (the cache is per model)
+GPU 3 slots. R1 (model g) "a b c d" caches "a b", "a b c d". c4: R2 (model h, same embedding size) "a b c d e" + "f":
+the keys belong to model g → h = 0, cache_hits 0. R2 computes everything: c4 → slot2, c6 evicts slot0, c8 evicts slot1.
+`evictions=2`.
+
+## 24_copy_from_longest  (several GPUs have a prefix → copy from the LONGEST)
+GPU0 2 slots, GPU1 3 slots, GPU2 3 slots. c0: R1 "a b" → GPU0 ("a b"). R2 "a b c d e f" (3 blocks): GPU0 too small → GPU1
+("a b", "a b c d", "a b c d e f").
+c6: R3 "p q", R4 "r s" → GPU0 (now 0 available). R5 "t u" → GPU1 (2 available). R6 "a b c d x" (3 blocks):
+GPU0: 0 available. GPU1: 1 new + 2 idle = 3 > 2. GPU2: 3 ≤ 3 → GPU2.
+Prefix on GPU0 = 1 block, on GPU1 = 2 blocks → copy from **GPU1** ("a b", "a b c d") → cache_hits 2, R6 needs 1 new block:
+c6 x → finished c6. (Copying from GPU0 would give cache_hits 1.)
+R3, R4, R5 also act at c6 and evict "a b" on GPU0 and on GPU1 → `evictions=2`. They finish at c7.
+
+## 25_mid_run_mix  (policy longestPrefix, 2 GPUs × 4 slots; model `e` embedding 4 → workspace 2 blocks)
+Used by the Server copy/move-at-every-step unit tests: at different steps it has an active embedding,
+reservations on both GPUs, waiting and pending requests.
+- c0: R1 "a b c" + "x y" (3 blocks) → GPU0.
+- c1: R2 "a b d" + "w": "a b" is not full yet (b is written in this cycle's act) → h = 0. GPU0 has 1 available → GPU1.
+  R3 embedding "hello big world" → GPU1 (GPU0 has 1 available). Runs c1–c3 → finished c3 gpu=1.
+- R1 finishes c4 (GPU0: "a b", "a b c x" idle). R2 finishes c4 (GPU1: "a b", "a b d w" idle).
+- c2: R4 "p q r s t" + 2 (4 blocks) waits until c5 (GPU0 has 4 available again) → GPU0, runs c5–c11.
+- c6: R5 "a b c x y z" + "k": GPU0 is full (R4). GPU1: 1 cached block, 3 new + 1 idle = 4 ≤ 4 → GPU1.
+  GPU0 has 2 cached blocks → copy "a b c x" to GPU1 → cache_hits 2. Runs c6–c8; c8 evicts "a b d w" (1).
+- c9: R6 "late" (max 0) → GPU1, finished c9. R4 evicts "a b" (c9) and "a b c x" (c11) on GPU0 → `evictions=3`.
+
+## 26_shared_active_block  (spec 4.1: "a block that another active request already holds costs nothing")
+GPU 4 slots. Same config as midRunConfig in tests/unit/test_Server.cpp.
+- c0: R1 "a b c" + "x y" reserves 3 → c1: R2 "a b d" + "w" (2 blocks, "a b" not full yet) does not fit (1 available).
+- c2: R2 again: "a b" is now cached and HELD by R1 → costs nothing. Needs 1 new block ≤ 1 available → admitted
+  (cache_hits 1). c2 d, c3 w → finished c3. R1 finishes c4.
+- R3 embedding "hi" (model e, 2 blocks) waits until c5: slot3 empty + evict slot0 "a b" (**eviction 1**).
+- R4 "late" (max 0) at c6 → finished c6. `cycles=7`.

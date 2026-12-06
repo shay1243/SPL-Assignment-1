@@ -1,0 +1,56 @@
+{
+  "scheduling_policy": "arrivalOrder",
+  "block_size": 4,
+  "gpus": [
+    {
+      "memory_bytes": 12
+    },
+    {
+      "memory_bytes": 12
+    }
+  ],
+  "models": [
+    {
+      "id": "g",
+      "embedding_size": 2
+    }
+  ],
+  "requests": [
+    {
+      "id": 1,
+      "type": "generative",
+      "model": "g",
+      "cycle": 0,
+      "prompt": "a b c d",
+      "scripted_output": "",
+      "max_output_tokens": 0
+    },
+    {
+      "id": 2,
+      "type": "generative",
+      "model": "g",
+      "cycle": 0,
+      "prompt": "a b x y z w",
+      "scripted_output": "",
+      "max_output_tokens": 0
+    },
+    {
+      "id": 3,
+      "type": "generative",
+      "model": "g",
+      "cycle": 6,
+      "prompt": "p q",
+      "scripted_output": "",
+      "max_output_tokens": 0
+    },
+    {
+      "id": 4,
+      "type": "generative",
+      "model": "g",
+      "cycle": 6,
+      "prompt": "a b c d e",
+      "scripted_output": "f",
+      "max_output_tokens": 1
+    }
+  ]
+}

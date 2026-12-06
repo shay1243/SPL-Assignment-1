@@ -39,6 +39,8 @@ private:
     CaptureCout& operator=(const CaptureCout&);
 };
 
+static const std::string ZERO_SUMMARY = "summary: cycles=0 cache_hits=0 evictions=0\n";
+
 static std::string serveAll(Server& s) {
     CaptureCout c;
     s.serve();
@@ -246,9 +248,12 @@ TEST(moveCtor, "move constructor mid-run: the new server goes on; the old one is
     STEP("Server m(std::move(s))");
     Server m(std::move(s));
     CHECK_EQ(serveAll(m), tail);
-    STEP("step() on the moved-from server");
-    CaptureCout c;
-    CHECK(!s.step());
+    STEP("step() and serve() on the moved-from server");
+    {
+        CaptureCout c;
+        CHECK(!s.step());
+    }
+    CHECK_EQ(serveAll(s), ZERO_SUMMARY);            // spec 4.4.1: no GPUs/requests/policy, cycle 0
 }
 
 TEST(moveAssign, "move assignment mid-run: old content freed, the target goes on") {
@@ -261,8 +266,87 @@ TEST(moveAssign, "move assignment mid-run: old content freed, the target goes on
     STEP("target = std::move(s)");
     target = std::move(s);
     CHECK_EQ(serveAll(target), tail);
-    CaptureCout c;
-    CHECK(!s.step());
+    STEP("step() and serve() on the moved-from server");
+    {
+        CaptureCout c;
+        CHECK(!s.step());
+    }
+    CHECK_EQ(serveAll(s), ZERO_SUMMARY);
+}
+
+// ---------- copy / move after EVERY step k (config = tests/e2e/25_mid_run_mix.json) ----------
+// At different k there are: an active embedding, reservations on both GPUs, a cross-GPU copy,
+// waiting and pending requests. Each test stops at the first k that fails (see the last STEP).
+
+static std::string mixConfig() {
+    return config("longestPrefix", "16, 16",
+                  gen(1, 0, "a b c", "x y", 2) + ", " + gen(2, 1, "a b d", "w", 1) + ", " +
+                  emb(3, 1, "hello big world") + ", " + gen(4, 2, "p q r s t", "u v", 2) + ", " +
+                  gen(5, 6, "a b c x y z", "k", 1) + ", " + gen(6, 9, "late", "", 0));
+}
+static const int MIX_CYCLES = 12;   // its summary says cycles=12
+static void steps(Server& s, int k) {
+    CaptureCout ignore;
+    for (int i = 0; i < k; ++i) s.step();
+}
+// What a fresh server prints after its first k steps.
+static std::string tailAfter(const std::string& path, int k) {
+    Server s(path);
+    steps(s, k);
+    return serveAll(s);
+}
+
+TEST(copyEveryStep, "copy constructor after every step k = 0..12: the copy prints what the original prints") {
+    TempConfig cfg(mixConfig());
+    for (int k = 0; k <= MIX_CYCLES; ++k) {
+        STEP("k = " + std::to_string(k) + ": copy, serve the original, delete it, serve the copy");
+        std::string tail = tailAfter(cfg.path, k);
+        Server* original = new Server(cfg.path);
+        steps(*original, k);
+        Server copy(*original);
+        std::string a = serveAll(*original);
+        delete original;
+        std::string b = serveAll(copy);
+        if (a != tail || b != tail) { CHECK_EQ(a, tail); CHECK_EQ(b, tail); return; }
+    }
+}
+
+TEST(copyAssignEveryStep, "copy assignment (into a server that is itself mid-run) after every step k") {
+    TempConfig cfg(mixConfig());
+    TempConfig other(midRunConfig());
+    for (int k = 0; k <= MIX_CYCLES; ++k) {
+        STEP("k = " + std::to_string(k) + ": target = *original, delete original, serve target");
+        std::string tail = tailAfter(cfg.path, k);
+        Server* original = new Server(cfg.path);
+        steps(*original, k);
+        Server target(other.path);
+        steps(target, 3);                         // the old content is mid-run too: must be freed
+        target = *original;
+        delete original;
+        std::string b = serveAll(target);
+        if (b != tail) { CHECK_EQ(b, tail); return; }
+    }
+}
+
+TEST(moveEveryStep, "move constructor and move assignment after every step k") {
+    TempConfig cfg(mixConfig());
+    TempConfig other(midRunConfig());
+    for (int k = 0; k <= MIX_CYCLES; ++k) {
+        STEP("k = " + std::to_string(k) + ": Server m(std::move(s)), then target = std::move(m)");
+        std::string tail = tailAfter(cfg.path, k);
+        Server s(cfg.path);
+        steps(s, k);
+        Server m(std::move(s));
+        Server target(other.path);
+        steps(target, 3);
+        target = std::move(m);
+        std::string got = serveAll(target);
+        std::string emptyS = serveAll(s);
+        std::string emptyM = serveAll(m);
+        if (got != tail || emptyS != ZERO_SUMMARY || emptyM != ZERO_SUMMARY) {
+            CHECK_EQ(got, tail); CHECK_EQ(emptyS, ZERO_SUMMARY); CHECK_EQ(emptyM, ZERO_SUMMARY); return;
+        }
+    }
 }
 
 int main(int argc, char** argv) { return mt::runAll(argc, argv, "Server"); }
