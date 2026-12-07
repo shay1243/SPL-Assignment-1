@@ -114,7 +114,7 @@ Server::Server(const Server& other) : gpus(), models(),
     }
 
     for (size_t i = 0; i < other.nonSubmittedRequests.size(); i++){
-        Model& modelForClone = this->findModelInThisModels(other.nonSubmittedRequests[i]->getModel().getModelId());
+        Model& modelForClone = this->findModelInThisModels(other.nonSubmittedRequests[i]->getModel().getModelId()); // otherwise it uses the model of the other server
         this->nonSubmittedRequests.push_back(other.nonSubmittedRequests[i]->clone(modelForClone));
     }
         
@@ -127,8 +127,12 @@ Server::Server(const Server& other) : gpus(), models(),
         Model& modelForClone = this->findModelInThisModels(other.activeRequests[i].request->getModel().getModelId());
         this->activeRequests.push_back({other.activeRequests[i].request->clone(modelForClone), other.activeRequests[i].gpuSlot});
     }
-
-    this->policy = other.policy->clone();
+    if (other.policy != nullptr){
+        this->policy = other.policy->clone();
+    } else{
+        this->policy = nullptr;
+    }
+    
 }
 
 // move constructor: take other's resources and leave other empty (safe to destroy)
@@ -141,6 +145,7 @@ Server::Server(Server&& other) : gpus(other.gpus), models(other.models),
     other.waitingRequests.clear();
     other.activeRequests.clear();
     other.policy = nullptr;
+    other.cycle = 0;
 }
 
 // destructor: the server owns models, requests and policy -> delete them all
@@ -174,7 +179,11 @@ Server& Server::operator=(const Server& other) {
             this->activeRequests.push_back({other.activeRequests[i].request->clone(modelForClone), other.activeRequests[i].gpuSlot});
         }
 
-        this->policy = other.policy->clone();
+        if (other.policy != nullptr){
+            this->policy = other.policy->clone();
+        } else{
+            this->policy = nullptr;
+        }
         this->cycle = other.cycle;
     }
     return *this;
@@ -196,8 +205,11 @@ Server& Server::operator=(Server&& other) {
         this->activeRequests = other.activeRequests;
         other.activeRequests.clear();
 
-        this->policy = other.policy->clone();
+        // changed policy moving to be the same as move contructor
+        this->policy = other.policy;
+        other.policy = nullptr;
         this->cycle = other.cycle;
+        other.cycle = 0;
     }
     return *this;
 }
@@ -219,6 +231,9 @@ void Server::serve() {
 // One cycle: 1. arrivals (reject or wait)  2. admission in policy order  3. act + finish
 bool Server::step() {
     bool activeCycle = (nonSubmittedRequests.size() + waitingRequests.size() + activeRequests.size()) > 0;
+    if (!activeCycle){
+        return false; // no request is left so just return false
+    }
     // --- 1. arrivals: requests of this cycle are rejected or move to waiting ---
     for (size_t i = 0; i < nonSubmittedRequests.size(); i++)
     {
