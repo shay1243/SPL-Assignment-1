@@ -205,9 +205,12 @@ void EmbeddingRequest::reserveMemory(GPU& gpu) {
 // One prompt token per call: write its vector into the workspace, then read it back
 // and store it in calculatedVectors (used by getOutput).
 // An embedding request passes only the CURRENT token (not the whole prefix).
-void EmbeddingRequest::act(GPU& gpu) {  //needs rewrite
+void EmbeddingRequest::act(GPU& gpu) {  
     
     vector<string> sentTokens;
+    if (finished()){
+        return; // protect from empty prompt
+    }
     sentTokens.push_back(tokens[currentToken]);
     currentToken++;
     if(memoryBlocks.size() > 1) {   //either has two full blocks or one split
@@ -231,6 +234,9 @@ void EmbeddingRequest::act(GPU& gpu) {  //needs rewrite
 
 // The mean of the token vectors.
 string EmbeddingRequest::getOutput() const {
+    if (currentToken == 0){
+        return "[]";
+    }
     string output = "[";
     for (size_t i = 0; i < sumVector.size(); i++) {
         if(i > 0)
