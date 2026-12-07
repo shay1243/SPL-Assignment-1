@@ -71,14 +71,14 @@ void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
 
 // (n + m - h) * embeddingSize, where h = prompt tokens already cached on this GPU.
 std::size_t GenerativeRequest::getNeededMemory(const GPU& gpu) const {
-    PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    PrefixMatch cache = this->findLongestPrefix(gpu);
     return (tokens.size() + maxOutputTokens - cache.matchedTokens) * model.getEmbeddingSize();
 }
 
 // On admission: take the cached prefix (acquire its blocks, skip its tokens),
 // then reserve the blocks still needed for the rest of the sequence.
 void GenerativeRequest::reserveMemory(GPU& gpu) {
-    PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    PrefixMatch cache = this->findLongestPrefix(gpu);
     setCachedBlocksUsed(cache.blockIds.size()); // added to calculate how many blocks to unreserve
     gpu.addCacheHits(cache.matchedTokens/(gpu.getBlockSize()/model.getEmbeddingSize()));
 
@@ -123,15 +123,14 @@ void GenerativeRequest::act(GPU& gpu) {
         sentTokens.push_back(outputTokens[currentToken - tokens.size()]);
     currentToken++;
 
-    //need to find slot and offset
     this->model.generateTokenEmbedding(this->sentTokens, gpu, activeLocation.slot, activeLocation.offset);
-
     this->activeLocation.offset += model.getEmbeddingSize();
+
     if(activeLocation.offset >= gpu.getBlockSize()) {
-        //need to assign prefix to block
         gpu.assignPrefixToBlock(activeLocation.slot, sentTokens, model.getModelId());
         blockFinished = true;
     }
+
     if(!isDecoding && currentToken == tokens.size()) 
         isDecoding = true;
 
@@ -168,7 +167,7 @@ bool GenerativeRequest::examine(Server& server) {
 // so it costs a slot. A block another active request already holds costs nothing.
 size_t GenerativeRequest::getNeededIdleBlocks(const GPU& gpu) const {
     size_t blockAmount = 0;
-    PrefixMatch cache = gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
+    PrefixMatch cache = this->findLongestPrefix(gpu);
 
     for (size_t i = 0; i < cache.blockIds.size(); i++)
     {

@@ -153,33 +153,29 @@ size_t GPU::allocateBlock(const Request& request) {
 //    empty the slot and forget its prefix key.
 size_t GPU::findAvilableBlock(const Request& request) {
     //TODO:refactor
-    size_t slot = 0;
+    size_t slot(0);
+    size_t firstIdle(0);
     bool found(false);
+    bool foundIdle(false);
     for (size_t i = 0; i < memory.size() && !found; i++)
     {
         if(memory[i] == nullptr) {
             slot = i;
             found = true;
         }
+        else if(memory[i]->isIdle() && !foundIdle) {
+            firstIdle = i;
+            foundIdle = true;
+        }
     }
-    if(!found) {
-        //Evict first idle block
-        for (size_t i = 0; i < memory.size() && !found; i++)
-        {
-            if(memory[i] != nullptr && memory[i]->isIdle()) {
-                slot = i;
-                found = true;
-            }
-        }
-        if (found){
-            delete memory[slot];
-            memory[slot] = nullptr;
-            this->evictions++;
-            blockCaches[slot] = PrefixCache();
-        } else{
-            return this->blocksNum+1; // didnt find any idle or empty slot
-        }
-        
+    if (!found && foundIdle){
+        slot = firstIdle;
+        delete memory[slot];
+        memory[slot] = nullptr;
+        this->evictions++;
+        blockCaches[slot] = PrefixCache();
+    } else if(!found && !foundIdle){
+        return this->blocksNum+1; // didnt find any idle or empty slot
     }
     return slot;
 }
@@ -194,9 +190,8 @@ void GPU::addMemoryBlock(const EmbeddingRequest& request, size_t slot) {
 
 // A block becomes active when its refCount goes from 0 to 1 -> count it in activeBlocks.
 void GPU::acquire(size_t slot) {
-    if(memory[slot]->getRefCount() == 0){
+    if(memory[slot]->getRefCount() == 0)
         this->activeBlocks++;
-    } 
     (*(this->memory[slot])).acquire();
 }
 
@@ -232,62 +227,53 @@ void GPU::release(size_t slot) {
 // At the end, release the pinned slots -> they become idle cached blocks again.
 void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& blocks) {
     if(this != &other) {
-        vector<size_t> copiedSlots;   // slots we acquired (pinned); released at the end
-        vector<size_t> leftBlocks;    // blocks (slots in other) that found no empty slot -> pass 2
-        size_t thisMemoryIdx = 0;
-        size_t i = 0;
-        while (i < blocks.size())
-        {
-            bool alreadyExists = false;
-            size_t existingSlot = 0;
-                for (size_t j = 0; j < this->blocksNum && !alreadyExists; j++)
-                {
-                    const PrefixCache* toCheck = &other.blockCaches[blocks[i]];
-                    if (this->blockCaches[j].modelId == toCheck->modelId &&
-                        this->blockCaches[j].prefixKey == toCheck->prefixKey){
-                            alreadyExists = true;
-                            existingSlot = j;
+        size_t foundIndex;
+        bool foundEmpty;
+        bool foundIdle;
+        bool exists;
+        vector<size_t> existingIndexes;
+        for (size_t i = 0; i < blocks.size(); i++){
+            //reset indicators for new block
+            foundIndex = 0;
+            foundEmpty = false;
+            foundIdle = false;
+            exists = false;
+
+            for (size_t j = 0; j < memory.size() && !exists; j++){
+                if(memory[j] == nullptr && !foundEmpty) {
+                    foundIndex = j;
+                    foundEmpty = true;
+                }
+                else if(memory[j] != nullptr) {
+                    if(this->blockCaches[j].modelId == other.blockCaches[blocks[i]].modelId 
+                        && this->blockCaches[j].prefixKey == other.blockCaches[blocks[i]].prefixKey) {
+                            exists = true;
+                            existingIndexes.push_back(j);
+                            this->acquire(j);   //to not override the blocks
+                        }
+                    else if(memory[j]->isIdle() && !foundEmpty &&!foundIdle) {
+                        foundIndex = j;
+                        foundIdle = true;
                     }
                 }
-
-            if (alreadyExists){
-                this->acquire(existingSlot);
-                copiedSlots.push_back(existingSlot);
             }
-            else {
-                while (thisMemoryIdx < this->blocksNum && this->memory[thisMemoryIdx] != nullptr){
-                    thisMemoryIdx++;
-                }
-                if (thisMemoryIdx < this->blocksNum){
-                    memory[thisMemoryIdx] = other.memory[blocks[i]]->clone();
-                    blockCaches[thisMemoryIdx] = other.blockCaches[blocks[i]];
-                    blockCaches[thisMemoryIdx].blockId = thisMemoryIdx;
-                    this->acquire(thisMemoryIdx);   //used to prevent overriding
-                    copiedSlots.push_back(thisMemoryIdx);
 
-                    thisMemoryIdx++;
-                }
-                else {
-                    leftBlocks.push_back(blocks[i]);  
-                }
-            }
-            i++;
+            if(!exists) {
+                if(!foundEmpty && foundIdle) {  //reset the block before override
+                    delete memory[foundIndex];
+                    evictions++;
+                } 
+
+                memory[foundIndex] = other.memory[blocks[i]]->clone();
+                blockCaches[foundIndex].modelId = other.blockCaches[blocks[i]].modelId;
+                blockCaches[foundIndex].prefixKey = other.blockCaches[blocks[i]].prefixKey;
+                blockCaches[foundIndex].blockId = foundIndex;
+                this->acquire(foundIndex);  //to prevent override
+                existingIndexes.push_back(foundIndex);
+            }   
         }
-
-        // pass 2 copy left blocks (no place so replacing idles)
-        size_t k = 0;
-        for (size_t j = 0; j < memory.size() && k < leftBlocks.size(); j++){
-            if(memory[j] != nullptr && memory[j]->isIdle()) {
-                delete memory[j];
-                this->evictions++;
-                memory[j] = other.memory[leftBlocks[k]]->clone();
-                blockCaches[j] = other.blockCaches[leftBlocks[k]];
-                blockCaches[j].blockId = j;   // OUR slot, not other's
-                k++;
-            }
-        }
-        for (size_t j = 0; j < copiedSlots.size(); j++)
-            this->release(copiedSlots[j]);
+        for (size_t i = 0; i < existingIndexes.size(); i++) //releases all false acquires
+            this->release(existingIndexes[i]);
     }
 }
 
@@ -317,8 +303,13 @@ void GPU::writeToBlock(size_t blockId, size_t offset, int value) {
     this->memory[blockId]->writeToBlock(offset, value);
 }
 
-size_t GPU::getBlockSize() const{return this->blockSize;}
-size_t GPU::getBlockNum() const{return this->blocksNum;}
+size_t GPU::getBlockSize() const{
+    return this->blockSize;
+}
+
+size_t GPU::getBlockNum() const{
+    return this->blocksNum;
+}
 
 // t = blockSize / embeddingSize tokens per block.
 // Block k of the chain must have the key = the first (k+1)*t prompt tokens.
