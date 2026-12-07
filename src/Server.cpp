@@ -237,7 +237,7 @@ bool Server::step() {
     // --- 1. arrivals: requests of this cycle are rejected or move to waiting ---
     for (size_t i = 0; i < nonSubmittedRequests.size(); i++)
     {
-        if(nonSubmittedRequests[i]->getAdmissionCycle() == cycle) { //maybe <= for safty?
+        if(nonSubmittedRequests[i]->getAdmissionCycle() <= cycle) { //maybe <= for safty?
             if(checkIfFits(i)) {
                 Request* request = nonSubmittedRequests[i];
                 waitingRequests.push_back(request);
