@@ -44,7 +44,6 @@ protected:
     const Model& model;      // NOT owned. A reference can't be re-seated -> no default copy assignment
     std::vector<std::string> tokens;         // the prompt, split by model.tokenizer
     std::vector<std::size_t> memoryBlocks;   // slots of the blocks this request holds, in order
-    Address activeLocation;  // where the next vector is written
     bool blockFinished;
 
 private:
@@ -88,8 +87,8 @@ public:
     // Blocks reserved but not used (given back to the GPU on finish).
     virtual std::size_t getNeedToUnreserve() const;
     int getId() const {return this->id;};
-    const Model& getModel() const {return this->model;};
-    int getAdmissionCycle() const {return this->admissionCycle;};
+    const Model& getModel() const;
+    int getAdmissionCycle() const;
 
     // Our addition (double dispatch with the Server): each subclass calls the matching
     // server.Administer(this) overload, so the Server knows the concrete type.
@@ -106,6 +105,7 @@ private:
     std::vector<std::string> sentTokens;   // all tokens processed so far (prompt, then output)
     bool isDecoding;                 // false = still reading the prompt, true = producing output
     std::vector<std::string> outputTokens; // scriptedOutput split into tokens (computed once)
+    Address activeLocation;  // where the next vector is written
 
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
@@ -115,9 +115,9 @@ public:
     // embeddingSize * (n - h + m): n prompt tokens, h cached prompt tokens on this GPU, m max output.
     virtual std::size_t getNeededMemory(const GPU& gpu) const;
     // embeddingSize * (n + m)
-    virtual std::size_t getMaxNeededMemory() const {return (tokens.size() + maxOutputTokens)*model.getEmbeddingSize();};
+    virtual std::size_t getMaxNeededMemory() const;
     virtual void reserveMemory(GPU& gpu);
-    virtual std::vector<std::string> getCacheableTokens() const {return this->tokens;};
+    virtual std::vector<std::string> getCacheableTokens() const;
     // The generated tokens joined by single spaces.
     virtual std::string getOutput() const;
     virtual void act(GPU& gpu);
@@ -137,17 +137,17 @@ public:
     EmbeddingRequest(const EmbeddingRequest& request, const Model& model);
     virtual void allocateOneBlock(GPU& gpu, std::size_t slot) const;
     // An embedding request never uses the cache, so "needed" = "max needed".
-    virtual std::size_t getNeededMemory(const GPU& gpu) const {return this->getMaxNeededMemory();};
+    virtual std::size_t getNeededMemory(const GPU& gpu) const;
     // 2 * embeddingSize ints: the running sum + the current token's vector.
-    virtual std::size_t getMaxNeededMemory() const {return model.getEmbeddingSize() * 2;};
+    virtual std::size_t getMaxNeededMemory() const;
     virtual void reserveMemory(GPU& gpu);
     // The mean vector, printed as "[v1, v2, ...]" (C++ integer division).
     virtual std::string getOutput() const;
-    virtual std::vector<std::string> getCacheableTokens() const {return std::vector<std::string>();};
+    virtual std::vector<std::string> getCacheableTokens() const;
     virtual void act(GPU& gpu);
     virtual Request* clone(const Model& model) const;
     // Finished when every prompt token was added to the sum.
-    virtual bool finished() const {return this->currentToken == tokens.size();};
+    virtual bool finished() const;
 
     virtual bool examine(Server& server);
     virtual PrefixMatch findLongestPrefix(const GPU& gpu) const;

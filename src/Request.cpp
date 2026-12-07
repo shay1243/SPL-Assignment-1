@@ -13,7 +13,7 @@ using namespace std;
 
 // `model` must be set in the initializer list: a reference must be bound when it is created.
 Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), admissionCycle(admissionCycle), 
-                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() , activeLocation(0,0),
+                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() ,
                     blockFinished(true), cachedBlocksUsed(0) {
     this->tokens = model.tokenizer(prompt);
 }
@@ -21,7 +21,7 @@ Request::Request(int id, const Model& model, int admissionCycle, string prompt) 
 // Copy of `request` that refers to another model (the Server copy's model).
 Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
                     currentToken(request.currentToken), reservedBlocks(request.reservedBlocks), model(model), 
-                    tokens(request.tokens), memoryBlocks(request.memoryBlocks), activeLocation(request.activeLocation), blockFinished(request.blockFinished),
+                    tokens(request.tokens), memoryBlocks(request.memoryBlocks), blockFinished(request.blockFinished),
                     cachedBlocksUsed(request.cachedBlocksUsed){}
 
 // Called once, when the request finishes: give back every block and the unused reservation.
@@ -43,6 +43,12 @@ void Request::setCachedBlocksUsed(std::size_t n) {
     this->cachedBlocksUsed = n;
 }
 
+const Model& Request::getModel() const {
+    return this->model;
+}
+int Request::getAdmissionCycle() const {
+    return this->admissionCycle;
+}
 
 /* ------------------------
     Generative request
@@ -50,12 +56,12 @@ void Request::setCachedBlocksUsed(std::size_t n) {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false), outputTokens() {
+        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false), outputTokens(), activeLocation(0,0) {
             outputTokens = model.tokenizer(scriptedOutput);
         }
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(request.sentTokens), isDecoding(request.isDecoding), outputTokens(request.outputTokens) {}
+        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(request.sentTokens), isDecoding(request.isDecoding), outputTokens(request.outputTokens), activeLocation(request.activeLocation) {}
 
 // Double dispatch step 2: *this is a GenerativeRequest here, so the KVBlock overload is chosen.
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
@@ -177,6 +183,14 @@ PrefixMatch GenerativeRequest::findLongestPrefix(const GPU& gpu) const {
     return gpu.findLongestCachedPrefix(model.getModelId(), model.getEmbeddingSize(), tokens);
 }
 
+size_t GenerativeRequest::getMaxNeededMemory() const {
+    return (tokens.size() + maxOutputTokens)*model.getEmbeddingSize();
+}
+
+vector<string> GenerativeRequest::getCacheableTokens() const {
+    return this->tokens;
+}
+
 /* ------------------------
     Embedding request
 ------------------------ */
@@ -198,8 +212,6 @@ void EmbeddingRequest::reserveMemory(GPU& gpu) {
     reservedBlocks = neededBlocks;
     for (size_t i = 0; i < neededBlocks; i++)
         memoryBlocks.push_back(gpu.allocateBlock(*this));
-    activeLocation.slot = memoryBlocks[0];
-    
 }
 
 // One prompt token per call: write its vector into the workspace, then read it back
@@ -257,4 +269,20 @@ bool EmbeddingRequest::examine(Server& server) {
 
 PrefixMatch EmbeddingRequest::findLongestPrefix(const GPU& gpu) const {
     return PrefixMatch();
+}
+
+size_t EmbeddingRequest::getNeededMemory(const GPU& gpu) const {
+    return this->getMaxNeededMemory();
+}
+
+size_t EmbeddingRequest::getMaxNeededMemory() const {
+    return model.getEmbeddingSize() * 2;
+}
+
+vector<string> EmbeddingRequest::getCacheableTokens() const {
+    return std::vector<std::string>();
+}
+
+bool EmbeddingRequest::finished() const {
+    return this->currentToken >= tokens.size();
 }
