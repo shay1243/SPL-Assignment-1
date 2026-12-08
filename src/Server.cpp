@@ -4,6 +4,7 @@
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
+#include <utility>   // std::move
 #include "json.hpp"
 
 #include "Server.h"
@@ -136,7 +137,9 @@ Server::Server(const Server& other) : gpus(), models(),
 }
 
 // move constructor: take other's resources and leave other empty (safe to destroy)
-Server::Server(Server&& other) : gpus(other.gpus), models(other.models), 
+// FIX: gpus(other.gpus) COPIED every GPU (cloning all its blocks) instead of moving it.
+// std::move makes the vector steal other's buffer: no block is copied.
+Server::Server(Server&& other) : gpus(std::move(other.gpus)), models(other.models), 
                 nonSubmittedRequests(other.nonSubmittedRequests), waitingRequests(other.waitingRequests), 
                 activeRequests(other.activeRequests), policy(other.policy), cycle(other.cycle) {
     other.gpus.clear();
@@ -193,8 +196,7 @@ Server& Server::operator=(const Server& other) {
 Server& Server::operator=(Server&& other) {
     if(&other != this) {
         this->clear();
-        this->gpus.clear();
-        this->gpus = other.gpus;
+        this->gpus = std::move(other.gpus); // FIX: was a copy of every GPU (see move constructor)
         other.gpus.clear();
         this->models = other.models;
         other.models.clear();

@@ -40,7 +40,9 @@ MemoryBlock::MemoryBlock(MemoryBlock&& other) : size(other.size), refCount(other
 MemoryBlock& MemoryBlock::operator=(MemoryBlock&& other){
     if (&other != this){            // self-move check: a = std::move(a) must not delete our own data
         this->size = other.size;
-        this->refCount = 0; // (refCount is 0 and not copied because )
+        // FIX: was 0, but the move constructor keeps refCount. A move transfers the whole block
+        // (only a COPY starts at 0, spec 4.4.4), so both moves now keep it.
+        this->refCount = other.refCount;
         delete [] this->data;       // free the array we owned before (else: memory leak)
         this->data = other.data;    // take other's array
         other.data = nullptr;       // other no longer owns it

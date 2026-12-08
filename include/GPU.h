@@ -37,7 +37,7 @@
 struct PrefixMatch {
     std::size_t matchedTokens;              // how many prompt tokens the cached blocks cover
     std::vector<std::size_t> blockIds;      // the slots of those blocks, in order
-    PrefixMatch() : matchedTokens(0), blockIds() {};
+    PrefixMatch(); // FIX: body moved to GPU.cpp (spec: no implementations in .h)
 };
 
 /**

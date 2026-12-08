@@ -10,6 +10,9 @@
 
 using namespace std;
 
+// FIX: body moved here from GPU.h (spec: implementations go in .cpp).
+PrefixMatch::PrefixMatch() : matchedTokens(0), blockIds() {}
+
 // regular constructor
 GPU::GPU(size_t blkNum, size_t blkSize) : blocksNum(blkNum), 
             blockSize(blkSize), reservedBlocks(0), activeBlocks(0), memory(blkNum, nullptr), blockCaches(blkNum),
@@ -232,6 +235,17 @@ void GPU::copyMemoryFromOtherGPU(const GPU& other, const vector<std::size_t>& bl
         bool foundIdle;
         bool exists;
         vector<size_t> existingIndexes;
+        // FIX: a block of the chain that this GPU already has was pinned only when its own turn came,
+        // so copying an EARLIER block could evict it as "the lowest idle block" and then copy it back
+        // (an extra eviction). Now we pin all of them first. The loop below pins them once more and
+        // the final release loop releases both pins, so the reference counts stay correct.
+        for (size_t j = 0; j < memory.size(); j++)
+            for (size_t i = 0; i < blocks.size(); i++)
+                if(memory[j] != nullptr && blockCaches[j].modelId == other.blockCaches[blocks[i]].modelId
+                    && blockCaches[j].prefixKey == other.blockCaches[blocks[i]].prefixKey) {
+                    this->acquire(j);
+                    existingIndexes.push_back(j);
+                }
         for (size_t i = 0; i < blocks.size(); i++){
             //reset indicators for new block
             foundIndex = 0;

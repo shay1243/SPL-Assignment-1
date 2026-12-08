@@ -31,7 +31,7 @@ class Server;   // forward declaration, for examine(Server&)
 struct Address {
     size_t slot;
     size_t offset;
-    Address(size_t s, size_t o) : slot(s), offset(o){}
+    Address(size_t s, size_t o); // FIX: body moved to Request.cpp (spec: no implementations in .h)
 };
 
 class Request{
@@ -39,12 +39,12 @@ class Request{
 protected:
     int id;                  // "id" from the config file
     int admissionCycle;      // "cycle": the cycle in which the request arrives
-    std::size_t currentToken;    // index of the next token to process
     std::size_t reservedBlocks;  // how many blocks this request reserved on its GPU
     const Model& model;      // NOT owned. A reference can't be re-seated -> no default copy assignment
     std::vector<std::string> tokens;         // the prompt, split by model.tokenizer
     std::vector<std::size_t> memoryBlocks;   // slots of the blocks this request holds, in order
-    bool blockFinished;
+    // FIX: currentToken and blockFinished were ADDED protected fields here, but the spec allows only
+    // private added fields. Only the subclasses use them, so they are now private fields there.
 
 private:
     std::size_t cachedBlocksUsed;  // how many of memoryBlocks came from the cache (never reserved)
@@ -86,7 +86,7 @@ public:
     virtual std::string getOutput() const = 0;
     // Blocks reserved but not used (given back to the GPU on finish).
     virtual std::size_t getNeedToUnreserve() const;
-    int getId() const {return this->id;};
+    int getId() const; // FIX: body moved to Request.cpp (spec: no implementations in .h)
     const Model& getModel() const;
     int getAdmissionCycle() const;
 
@@ -106,6 +106,8 @@ private:
     bool isDecoding;                 // false = still reading the prompt, true = producing output
     std::vector<std::string> outputTokens; // scriptedOutput split into tokens (computed once)
     Address activeLocation;  // where the next vector is written
+    std::size_t currentToken;    // index of the next token to process (FIX: moved here from Request, now private)
+    bool blockFinished;          // the current block is full -> allocate a new one (FIX: moved here from Request, now private)
 
 public:
     GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
@@ -154,6 +156,7 @@ public:
 
 private:
     std::vector<int> sumVector;
+    std::size_t currentToken;    // index of the next prompt token (FIX: moved here from Request, now private)
 
 };
 

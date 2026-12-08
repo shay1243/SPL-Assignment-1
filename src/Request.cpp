@@ -13,15 +13,15 @@ using namespace std;
 
 // `model` must be set in the initializer list: a reference must be bound when it is created.
 Request::Request(int id, const Model& model, int admissionCycle, string prompt) : id(id), admissionCycle(admissionCycle), 
-                    currentToken(0), reservedBlocks(0), model(model) , tokens(), memoryBlocks() ,
-                    blockFinished(true), cachedBlocksUsed(0) {
+                    reservedBlocks(0), model(model) , tokens(), memoryBlocks() ,
+                    cachedBlocksUsed(0) {
     this->tokens = model.tokenizer(prompt);
 }
 
 // Copy of `request` that refers to another model (the Server copy's model).
 Request::Request(const Request& request, const Model& model) : id(request.id), admissionCycle(request.admissionCycle), 
-                    currentToken(request.currentToken), reservedBlocks(request.reservedBlocks), model(model), 
-                    tokens(request.tokens), memoryBlocks(request.memoryBlocks), blockFinished(request.blockFinished),
+                    reservedBlocks(request.reservedBlocks), model(model), 
+                    tokens(request.tokens), memoryBlocks(request.memoryBlocks),
                     cachedBlocksUsed(request.cachedBlocksUsed){}
 
 // Called once, when the request finishes: give back every block and the unused reservation.
@@ -43,6 +43,13 @@ void Request::setCachedBlocksUsed(std::size_t n) {
     this->cachedBlocksUsed = n;
 }
 
+// FIX: getId and the Address constructor had their bodies in Request.h (spec: implementations go in .cpp).
+int Request::getId() const {
+    return this->id;
+}
+
+Address::Address(size_t s, size_t o) : slot(s), offset(o) {}
+
 const Model& Request::getModel() const {
     return this->model;
 }
@@ -56,12 +63,14 @@ int Request::getAdmissionCycle() const {
 
 GenerativeRequest::GenerativeRequest(int id, const Model& model, int admissionCycle, std::string prompt, std::string scriptedOutput,
     std::size_t maxOutputTokens) : Request(id, model, admissionCycle, prompt), 
-        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false), outputTokens(), activeLocation(0,0) {
+        maxOutputTokens(maxOutputTokens), scriptedOutput(scriptedOutput), sentTokens(), isDecoding(false), outputTokens(), activeLocation(0,0),
+        currentToken(0), blockFinished(true) { // FIX: these 2 fields moved here from Request (private now)
             outputTokens = model.tokenizer(scriptedOutput);
         }
 
 GenerativeRequest::GenerativeRequest(const GenerativeRequest& request, const Model& model) : Request(request, model), 
-        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(request.sentTokens), isDecoding(request.isDecoding), outputTokens(request.outputTokens), activeLocation(request.activeLocation) {}
+        maxOutputTokens(request.maxOutputTokens), scriptedOutput(request.scriptedOutput), sentTokens(request.sentTokens), isDecoding(request.isDecoding), outputTokens(request.outputTokens), activeLocation(request.activeLocation),
+        currentToken(request.currentToken), blockFinished(request.blockFinished) {} // FIX: fields moved from Request
 
 // Double dispatch step 2: *this is a GenerativeRequest here, so the KVBlock overload is chosen.
 void GenerativeRequest::allocateOneBlock(GPU& gpu, std::size_t slot) const {
@@ -195,9 +204,11 @@ vector<string> GenerativeRequest::getCacheableTokens() const {
 ------------------------ */
 
 EmbeddingRequest::EmbeddingRequest(int id, const Model& model, int admissionCycle, std::string prompt) : 
-Request(id, model, admissionCycle, prompt), sumVector(model.getEmbeddingSize(), 0) {}
+Request(id, model, admissionCycle, prompt), sumVector(model.getEmbeddingSize(), 0),
+currentToken(0) {} // FIX: currentToken moved here from Request (private now)
 
-EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model) , sumVector(request.sumVector){}
+EmbeddingRequest::EmbeddingRequest(const EmbeddingRequest& request, const Model& model) : Request(request, model) , sumVector(request.sumVector),
+    currentToken(request.currentToken) {} // FIX: currentToken moved here from Request
 
 void EmbeddingRequest::allocateOneBlock(GPU& gpu, size_t slot) const {
     gpu.addMemoryBlock(*this, slot);
