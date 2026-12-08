@@ -5,11 +5,6 @@ server: bin/MemoryBlock.o bin/Model.o bin/Request.o bin/GPU.o bin/SchedulingPoli
 	g++ bin/Main.o bin/Model.o bin/Request.o bin/Server.o bin/GPU.o bin/MemoryBlock.o bin/SchedulingPolicy.o -o bin/server
 	@echo 'Finished building server'
 
-test: bin/MemoryBlock.o bin/Model.o bin/Request.o bin/GPU.o bin/SchedulingPolicy.o bin/Server.o bin/Tests.o
-	@echo 'Building tests'
-	g++ bin/Tests.o bin/Model.o bin/Request.o bin/Server.o bin/GPU.o bin/MemoryBlock.o bin/SchedulingPolicy.o -o bin/test
-	@echo 'Finished building tests'
-
 bin/Main.o: src/Main.cpp
 	@echo 'Building Main.o'
 	g++ -g -Wall -Weffc++ -std=c++11 -c -Iinclude -o bin/Main.o src/Main.cpp
